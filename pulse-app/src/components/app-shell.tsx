@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NAV_ITEMS, PAGE_META, type NavItem } from "@/lib/nav";
@@ -29,6 +29,7 @@ import { TaskPanel } from "@/pages/tasks";
 import { BreakWidget } from "@/components/break-widget";
 import { BreakOverlay } from "@/components/break-overlay";
 import { BreakPrompt } from "@/components/break-prompt";
+import { TacticalAsk } from "@/components/tactical-ask";
 import { WidgetBar } from "@/components/widget-bar";
 import { WidgetsProvider } from "@/lib/widgets";
 import { useQuiet } from "@/lib/quiet-popups";
@@ -56,18 +57,20 @@ import { PositionMark } from "@/components/position-mark";
 // Add Post on the top bar, so neither is listed. Anything new in NAV_ITEMS
 // that isn't placed here lands at the end of Operations.
 const SIDEBAR_GROUPS: { label: string; hrefs: string[] }[] = [
-  { label: "Workspace", hrefs: ["/home", "/inbox", "/chat", "/tasks", "/analytics"] },
-  { label: "Operations", hrefs: ["/social", "/ads", "/leaderboard", "/goals-board", "/my-team", "/knowledge", "/widgets"] },
+  { label: "Workspace", hrefs: ["/home", "/inbox", "/chat", "/tasks"] },
+  { label: "Operations", hrefs: ["/social", "/ads", "/team", "/knowledge", "/strategy"] },
 ];
-// Social and Ads stand for these, as tabs (lib/sections.ts); they stay reachable by address and search
-const OFF_SIDEBAR = new Set(["/settings", "/posts/new", "/metrics", "/scheduling", "/posts", "/ad-uploads", "/ads-performance"]);
+// Social, Ads and Team stand for these, as tabs (lib/sections.ts); Widgets is an icon
+// by your name. They all stay reachable by address and Search.
+const OFF_SIDEBAR = new Set(["/settings", "/posts/new", "/metrics", "/scheduling", "/posts", "/ad-uploads", "/ad-tracker", "/ads-performance",
+  "/analytics", "/goals-board", "/pods", "/leaderboard", "/my-team", "/widgets"]);
 // Before Start Work an editor can still open these — the Workspace group, plus
 // Activity, Settings (which shows only what their permissions allow) and the
 // Knowledge Hub (SOPs and training can be read first thing). The rest of the
 // Operations group (Pipeline, Posts, Leaderboard, Goals) waits for it: those
 // links stay greyed, and clicking one asks them to start work.
-const OPEN_WHEN_LOCKED = new Set(["/home", "/inbox", "/leave", "/activity", "/chat", "/tasks", "/analytics", "/settings", "/channels", "/task-rules", "/knowledge", "/widgets"]);
-const LIVE_WHEN_LOCKED = new Set(["/home", "/inbox", "/chat", "/tasks", "/analytics", "/knowledge", "/widgets"]);
+const OPEN_WHEN_LOCKED = new Set(["/home", "/inbox", "/leave", "/activity", "/chat", "/tasks", "/analytics", "/settings", "/channels", "/task-rules", "/knowledge", "/strategy", "/widgets"]);
+const LIVE_WHEN_LOCKED = new Set(["/home", "/inbox", "/chat", "/tasks", "/analytics", "/knowledge", "/strategy", "/widgets"]);
 const openWhenLocked = (path: string) => OPEN_WHEN_LOCKED.has(path) || path.startsWith("/analytics/");
 const RAIL_KEY = "pulse-sidebar-rail";
 // The phone tab bar has ~54px a tab: two names go short there (the sidebar and
@@ -80,15 +83,17 @@ const TAB_SHORT: Record<string, string> = { "/chat": "Chat", "/tasks": "Tasks" }
 // Break time used today, always in view above you (as in the design): the
 // bar fills as the day's 75 minutes go; on a break it turns amber. A login
 // not linked to a team member has no breaks to track, and says so.
-function SidebarBreak() {
+// `extra` (the Widgets icon) sits at the row's end.
+function SidebarBreak({ extra }: { extra?: ReactNode }) {
   const { status, displayRemaining } = useBreakState();
-  if (!status) return null;
+  if (!status) return extra ? <div className="sb2-break solo">{extra}</div> : null;
   if (status.unlinked) {
     return (
       <div className="sb2-break off" title="Breaks are tracked for logins linked to a team member (Team › Roster).">
         {BREAK_ICON}
         <span className="sb2-label">Break</span>
         <span className="sb2-break-off sb2-label">Not tracked</span>
+        {extra}
       </div>
     );
   }
@@ -103,6 +108,7 @@ function SidebarBreak() {
       <span className="sb2-label">{status.onBreak ? "On break" : "Break"}</span>
       <span className="sb2-bar sb2-label"><span style={{ width: `${((100 * used) / cap).toFixed(1)}%` }} /></span>
       <span className="sb2-break-n sb2-label">{Math.round(used / 60)}/{Math.round(cap / 60)}m</span>
+      {extra}
     </div>
   );
 }
@@ -144,7 +150,7 @@ function useUnreadActivity() {
 // count.
 const LIVE_VERBS = new Set([
   "completed", "sent_back", "reopened", "assigned", "deleted", "held", "resumed",
-  "review_requested", "review_copied", "password_reset_requested", "sod_submitted",
+  "review_requested", "review_copied", "review_finished", "password_reset_requested", "sod_submitted",
   // hand over (components/handover.tsx): offered, answered, called off, climbed, moved
   "handover_offered", "handover_accepted", "handover_declined", "handover_cancelled", "handover_escalated", "handover_moved",
 ]);
@@ -176,7 +182,7 @@ function useLiveNotices(items: Activity[] | undefined, myId: string | undefined,
       // A review notice names whoever reviews it; an admin's whole-team feed
       // has everyone's, but only their own pop up.
       const reviewers = a.meta?.notifyUserIds;
-      if ((a.verb === "review_requested" || a.verb === "review_copied") && Array.isArray(reviewers) && !reviewers.includes(myId)) continue;
+      if ((a.verb === "review_requested" || a.verb === "review_copied" || a.verb === "review_finished") && Array.isArray(reviewers) && !reviewers.includes(myId)) continue;
       if (a.verb.startsWith("attendance_")) {
         const msg = attendanceNotice(a, myEditorId);
         if (msg) toast(`🔔 ${msg}`);
@@ -348,7 +354,8 @@ function AppShellInner() {
   // Scheduling shows for this month's schedulers (a Schedule goal), Managers and Team Leads
   const { data: schedAccess } = useResource<{ allowed: boolean }>("/scheduling/access");
   // Ad uploads shows for the Managers and Team Leads, with how many approved ads wait
-  const { data: uploadsAccess, refetch: refetchUploads } = useResource<{ allowed: boolean; waiting: number }>("/ad-uploads/access");
+  // (toFill: approved ads on the Ads tracker still to be filled in, for those who fill it)
+  const { data: uploadsAccess, refetch: refetchUploads } = useResource<{ allowed: boolean; waiting: number; toFill?: number }>("/ad-uploads/access");
   useEffect(() => { refetchPostCount().catch(() => {}); refetchUploads().catch(() => {}); }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const postCount = postCountData?.count ?? null;
   const { unread, items: activityItems } = useUnreadActivity();
@@ -425,10 +432,15 @@ function AppShellInner() {
     && seesTeamAttendance(myEd?.designation, false, orgSettings?.attendance?.teamView);
   // Social and Ads: which tabs this person sees, and where the sidebar item lands
   // (Scheduling and Uploads: the server's answer, which follows Page access too)
-  const canSeeTab = (t: SectionTab) => (t.access === "scheduler" ? !!schedAccess?.allowed : t.access === "uploads" ? !!uploadsAccess?.allowed : pageRule(t.page, "see", true));
+  // My Team: also every Manager, Asst. Manager and Team Lead by position (its Tracker tab)
+  const leadsByPosition = homeRoleOf(myEd?.designation, false) !== "editor";
+  const canSeeTab = (t: SectionTab) => (t.access === "scheduler" ? !!schedAccess?.allowed
+    : t.access === "uploads" ? !!uploadsAccess?.allowed
+    // (My Team stays for the people who lead others, for its Tracker tab, whatever the row says)
+    : t.access === "myTeam" ? leadsByPosition || pageRule("myTeam", "see", isAdmin || leadsPeople)
+    : t.access === "admin" ? isAdmin
+    : pageRule(t.page, "see", true));
   const canSee = (i: NavItem) => {
-    // My Team: also every Manager, Asst. Manager and Team Lead by position (its Tracker tab)
-    const leadsByPosition = homeRoleOf(myEd?.designation, false) !== "editor";
     const today = (!i.adminOnly || isAdmin || (!!i.permission && hasPermission(i.permission)) || (i.href === "/my-team" && (leadsPeople || leadsByPosition)))
       && (!i.chatBadge || chatAvailable)
       && (!i.schedulerOnly || !!schedAccess?.allowed)
@@ -446,9 +458,15 @@ function AppShellInner() {
   const pagesHere = pagesAt(location.pathname, location.search);
   const shut = !!pageAccess?.pages && !pageAccess.super && !!pagesHere && !pagesHere.some((k) =>
     k === "scheduling" ? schedAccess === undefined || !!schedAccess.allowed
-      : k === "uploads" ? uploadsAccess === undefined || !!uploadsAccess.allowed
       : pageRule(k, "see", true));
   const here = sectionOf(location.pathname, location.search);
+  // the sidebar item that's lit: the section's, or Social for one format's analytics
+  const hereArea = here?.section ?? (location.pathname.startsWith("/analytics/") ? "social" : null);
+  // Before Start Work, Social opens on Analytics (its one tab open then), and only the
+  // tabs open then show
+  const lockedTo = (item: NavItem) => (eodLocked && item.area === "social" && SECTIONS.social.tabs.some((t) => t.key === "analytics" && canSeeTab(t)) ? "/analytics" : null);
+  const liveLocked = (item: NavItem) => LIVE_WHEN_LOCKED.has(item.href) || !!lockedTo(item);
+  const canSeeTabNow = (t: SectionTab) => canSeeTab(t) && (!eodLocked || openWhenLocked(t.to.split("?")[0]));
   const placed = new Set(SIDEBAR_GROUPS.flatMap((g) => g.hrefs));
   const sideGroups = SIDEBAR_GROUPS.map((g, gi) => ({
     label: g.label,
@@ -485,12 +503,15 @@ function AppShellInner() {
   };
   const addPostItem = NAV_ITEMS.find((i) => i.href === "/posts/new");
   const settingsItem = NAV_ITEMS.find((i) => i.href === "/settings");
+  const widgetsItem = NAV_ITEMS.find((i) => i.href === "/widgets");
+  const showWidgets = !!widgetsItem && canSee(widgetsItem);
   const jumpItems: JumpItem[] = [
     ...sideGroups.flatMap((g) => g.items.flatMap((i) => i.area
       // Social and Ads: each tab they may open, by name
       ? SECTIONS[i.area].tabs.filter(canSeeTab).map((t) => ({ title: `${SECTIONS[i.area!].title} › ${t.label}`, href: t.to, icon: navIcon(i.href) ?? i.icon, group: g.label }))
       : [{ title: i.title, href: i.href, icon: navIcon(i.href) ?? i.icon, group: g.label }])),
     ...(addPostItem && canSee(addPostItem) ? [{ title: addPostItem.title, href: addPostItem.href, icon: navIcon(addPostItem.href) ?? addPostItem.icon, group: "Create", state: { backgroundLocation: location } }] : []),
+    ...(showWidgets ? [{ title: widgetsItem!.title, href: widgetsItem!.href, icon: navIcon(widgetsItem!.href) ?? widgetsItem!.icon, group: "Account" }] : []),
     ...(settingsItem ? [{ title: settingsItem.title, href: settingsItem.href, icon: GEAR_ICON, group: "Account" }] : []),
   ];
 
@@ -612,23 +633,23 @@ function AppShellInner() {
               {g.items.map((item) => (
                 <NavLink
                   key={item.href}
-                  to={item.area ? SECTIONS[item.area].tabs.find(canSeeTab)!.to : item.href}
+                  to={lockedTo(item) ?? (item.area ? SECTIONS[item.area].tabs.find(canSeeTab)!.to : item.href)}
                   end={item.href === "/posts"}
                   title={folded ? item.title : undefined}
                   onClick={(e) => {
-                    if (eodLocked && !LIVE_WHEN_LOCKED.has(item.href)) { e.preventDefault(); setLockAsk({ title: item.title, href: item.href }); return; }
+                    if (eodLocked && !liveLocked(item)) { e.preventDefault(); setLockAsk({ title: item.title, href: item.href }); return; }
                     setMenuOpen(false);
                   }}
-                  aria-disabled={eodLocked && !LIVE_WHEN_LOCKED.has(item.href) ? true : undefined}
+                  aria-disabled={eodLocked && !liveLocked(item) ? true : undefined}
                   className={({ isActive }) =>
-                    "navitem" + ((item.area ? here?.section === item.area : isActive) ? " active" : "") + (eodLocked && LIVE_WHEN_LOCKED.has(item.href) ? " eod-live" : "") + (tabHrefs.has(item.href) ? " in-tabbar" : "")
+                    "navitem" + ((item.area ? hereArea === item.area : isActive) ? " active" : "") + (eodLocked && liveLocked(item) ? " eod-live" : "") + (tabHrefs.has(item.href) ? " in-tabbar" : "")
                   }
                 >
                   <span className="ic">{navIcon(item.href) ?? item.icon}</span> <span className="sb2-label">{item.title}</span>
                   {item.showBadge && postCount !== null && (
                     <span className="badge">{postCount}</span>
                   )}
-                  {(item.uploadsOnly || item.area === "ads") && !!uploadsAccess?.waiting && <span className="badge">{uploadsAccess.waiting}</span>}
+                  {(item.uploadsOnly || item.area === "ads") && !!uploadsAccess?.toFill && <span className="badge">{uploadsAccess.toFill}</span>}
                   {item.chatBadge && <ChatBadge />}
                   {item.inboxBadge && <InboxBadge />}
                 </NavLink>
@@ -637,7 +658,12 @@ function AppShellInner() {
             </div>
           ))}
         </nav>
-        <SidebarBreak />
+        <SidebarBreak extra={showWidgets ? (
+          <NavLink to={widgetsItem!.href} className={({ isActive }) => "sb2-iconbtn sb2-widgets" + (isActive ? " active" : "")}
+            title="Widgets" aria-label="Widgets" onClick={(e) => { e.stopPropagation(); setMenuOpen(false); }}>
+            {navIcon(widgetsItem!.href)}
+          </NavLink>
+        ) : null} />
         <AccentRow />
         <div className="userchip">
           <button
@@ -754,8 +780,8 @@ function AppShellInner() {
           {/* a page that breaks says so (the sidebar stays); another page starts afresh */}
           <ErrorBoundary resetKey={location.pathname}>
             {here && (
-              <SectionTabs section={here.section} current={here.tab.key} canSee={canSeeTab}
-                counts={{ posts: postCount, uploads: uploadsAccess?.waiting }} />
+              <SectionTabs section={here.section} current={here.tab.key} canSee={canSeeTabNow}
+                counts={{ posts: postCount, tracker: uploadsAccess?.toFill }} />
             )}
             {noBrand ? (
               <section className="card pad pa-shut">
@@ -798,6 +824,8 @@ function AppShellInner() {
       <BreakOverlay />
       {/* at each break time: "Are you taking a break now?" */}
       <BreakPrompt />
+      {/* an admin asked you to fill your tactical review: Goals opens, an hour's countdown */}
+      <TacticalAsk />
       <SodModal />
       {viewAsOpen && <ViewAsModal onClose={() => setViewAsOpen(false)} />}
       {leaveOpen && <LeavePanel onClose={() => setLeaveOpen(false)} />}

@@ -10,6 +10,7 @@ import { taskSelect } from "./tasks.js";
 import { NEEDS_UPLOADS_DB, recordAds, uploadStage, uploadsReady } from "../ad-uploads.js";
 import { NEEDS_RESULTS_DB, RESULT_COLUMNS, resultsOf, resultsReady, windowWords } from "../ad-results.js";
 import { validYmd } from "../leave-math.js";
+import { trackerReady } from "../ad-tracker.js";
 
 // Ad uploads (../ad-uploads.js): approved Ad work waits here for the Managers
 // and Team Leads — the leads by position (Team › Roster), and the Super Admin —
@@ -74,7 +75,17 @@ adUploadsRouter.get("/ad-uploads/access", async (req, res, next) => {
           and not exists (select 1 from task_ad a where a.task_id = t.id)`,
       [req.orgId],
     );
-    res.json({ allowed: true, waiting: n.n, results });
+    // the Ads tracker's approved ads still to fill in (../ad-tracker.js), for those who fill it
+    let toFill = 0;
+    if ((await trackerReady()) && (await may(req, "uploads", "change"))) {
+      const { rows: [f] } = await pool.query(
+        `select count(*)::int as n from ad_entry where org_id = $1 and source = 'echo'
+            and (category is null or persona is null or angle is null or format is null)`,
+        [req.orgId],
+      );
+      toFill = f.n;
+    }
+    res.json({ allowed: true, waiting: n.n, results, toFill });
   } catch (err) { next(err); }
 });
 

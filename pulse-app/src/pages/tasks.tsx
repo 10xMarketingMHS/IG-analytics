@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   DndContext, DragOverlay, MouseSensor, TouchSensor, KeyboardSensor,
@@ -35,10 +35,12 @@ import { DeskBlock } from "@/components/desk-block";
 import { AdUploadBlock } from "@/components/ad-upload-block";
 import { RndUseBlock } from "@/components/rnd-use-block";
 import { placeOf, useAdTeams } from "@/lib/ad-teams";
+import { AD_DETAILS, useAdLists } from "@/lib/ad-tracker";
 import { clockTime, clockTimeShort, dateTime } from "@/lib/time-format";
 import { PositionMark } from "@/components/position-mark";
 import { FinishedWorkDialog } from "@/pages/finished-work";
 import { useTaskDelete } from "@/lib/task-delete";
+import { TacDueCard } from "@/pages/goals-tactical";
 
 function relTime(iso: string) {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -100,7 +102,7 @@ const CONTENT_TYPES: { value: string; label: string }[] = [
 const CONTENT_LABEL = (v: string | null) => CONTENT_TYPES.find((c) => c.value === v)?.label ?? null;
 
 // A board task is created under one of two categories — Social or Ads — which
-// drives its per-brand id (SID vs AID) and gates the Content Type list: pick a
+// drives its id (SID vs ADID) and gates the Content Type list: pick a
 // category first, then only its content types are offered.
 type TaskCategory = "social" | "ad" | "service" | "project" | "admin";
 const CATEGORY_LABEL: Record<TaskCategory, string> = { social: "Social", ad: "Ads", service: "Service", project: "Project", admin: "General" };
@@ -131,9 +133,10 @@ const taskCategory = (t: Pick<Task, "task_type">): TaskCategory | null =>
     : t.task_type === "project" ? "project"
     : t.task_type === "admin" ? "admin"
     : null;
-// Display normalizer for the secondary id — old rows stored the "AdID-" prefix,
-// new ones store "AID-"; show them all as "AID-".
-const showId = (v: string | null | undefined) => (v ? v.replace(/^AdID/i, "AID") : v);
+// Display normalizer for the secondary id — an Ad task's number is its ADID
+// ("ADID 213"; older ones "ADID-00107"). Anything still stored the old way shows
+// under the new name.
+const showId = (v: string | null | undefined) => (v ? v.replace(/^(AID|AdID)-/, "ADID-") : v);
 
 const PLATFORM_META: Record<string, { icon: string; label: string }> = {
   instagram: { icon: "📸", label: "Instagram" },
@@ -362,7 +365,7 @@ const STAGE_ICON: Record<TaskStatus, ReactNode> = {
 };
 const MOBILE_STAGE_KEY = "pulse-tasks-mobile-stage";
 
-// The number people know a task by: its brand's SID/AID/SVID/PID, else the TID.
+// The number people know a task by: its brand's SID/SVID/PID or its ADID, else the TID.
 function taskRef(t: Task) {
   return t.sid ? showId(t.sid) : t.ad_id ? showId(t.ad_id) : t.svid ?? t.pid ?? t.tid;
 }
@@ -548,7 +551,7 @@ export function TasksPage() {
   const [filterType, setFilterType] = useState<TaskType | "">("");
   const [filterFormat, setFilterFormat] = useState("");
   const [dueTab, setDueTab] = useState<DueTab>("all");
-  // Global lookup — matches a task's TID/SID/AdID exactly or its title
+  // Global lookup — matches a task's TID/SID/ADID exactly or its title
   // loosely, so "TID-00042" or "diabetes reel" both find their way in.
   const [search, setSearch] = useState("");
   // Optimistic status overrides (task id → status) applied while a move's PATCH
@@ -568,7 +571,7 @@ export function TasksPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // Text search — matches title, description, and any of the dual ids
-  // (TID/SID/AdID). Also used by List view's search box.
+  // (TID/SID/ADID). Also used by List view's search box.
   const [sortBy, setSortBy] = useState("due");
   const openTask = (t: Task) => { setCreating(false); setSelectedId(t.id); };
   // "New Task" (and every per-column ＋) opens the full categorized creation
@@ -1145,7 +1148,7 @@ export function TasksPage() {
         <label className="search tb-search">
           {TB_ICON.search}
           <input
-            placeholder="Search TID / SID / AID / SVID / title…"
+            placeholder="Search TID / SID / ADID / SVID / title…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search tasks"
@@ -1205,6 +1208,7 @@ export function TasksPage() {
       )}
 
       <HandoverInbox onOpen={(id) => { setCreating(false); setSelectedId(id); }} />
+      {user?.editorId && <TacDueCard />}
 
       {tasks === null ? (
         <div className="hint">Loading…</div>
@@ -2314,7 +2318,7 @@ function TimerCard({ t }: { t: Task }) {
 // available inline.
 // Exported so My Day's review queue can open the same panel. `onDelete` is
 // optional — leave it out where deleting isn't offered and the button is hidden.
-export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands, onClose, onChanged, onCreated, onDelete }: {
+export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands, onClose, onChanged, onCreated, onDelete, prefill }: {
   mode: "create" | "edit";
   task: Task | null;
   canWrite: boolean;
@@ -2324,6 +2328,8 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
   onChanged: () => void;
   onCreated: (id: string) => void;
   onDelete?: (t: Task) => void;
+  // a new task started from elsewhere (a strategy's step): its title, brief, person and date filled in
+  prefill?: { title?: string; description?: string; editorId?: string | null; dueDate?: string | null };
 }) {
   const creating = mode === "create";
   // Delete, wherever the window opens: the page's own (the Task Board's), else
@@ -2393,11 +2399,13 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
     channel_id: string | null; editor_id: string | null; due_date: string | null; start_date: string | null; priority: string;
     status: string; content_format_id: string | null; attachments: TaskAttachment[]; ad_team_id: string | null;
     requested_by: string; budget_hours: number | null;
-  }>({ channel_id: null, editor_id: null, due_date: null, start_date: null, priority: "medium", status: "todo", content_format_id: null, attachments: [], ad_team_id: null, requested_by: "", budget_hours: null });
+    ad_persona: string | null; ad_angle: string | null; ad_format: string | null;
+  }>({ channel_id: null, editor_id: prefill?.editorId ?? null, due_date: prefill?.dueDate ?? null, start_date: null, priority: "medium", status: "todo", content_format_id: null, attachments: [], ad_team_id: null, requested_by: "", budget_hours: null,
+    ad_persona: null, ad_angle: null, ad_format: null });
   // Ads are made for a team (VSL, Longer Life, Webinar) and numbered within it, not a brand
   const { adTeams } = useAdTeams();
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [description, setDescription] = useState(task?.description ?? "");
+  const [title, setTitle] = useState(task?.title ?? prefill?.title ?? "");
+  const [description, setDescription] = useState(task?.description ?? prefill?.description ?? "");
   const [busy, setBusy] = useState(false);
   // Other work (server/src/goal-score.js): which team asked, and how long it should take
   const [askedBy, setAskedBy] = useState(task?.meta?.requestedBy ?? "");
@@ -2416,7 +2424,7 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
   const [linkOverride, setLinkOverride] = useState<boolean | null>(null);
   // Board tasks are created as Social or Ads (chosen first); Content Type stays
   // hidden until one is picked. In edit mode the category is fixed by the task's
-  // existing task_type (never re-picked here — that would churn its SID/AID).
+  // existing task_type (never re-picked here — that would churn its SID/ADID).
   const [category, setCategory] = useState<TaskCategory | null>(null);
   const editCategory = task ? taskCategory(task) : null;
   const activeCategory: TaskCategory | null = creating ? category : editCategory;
@@ -2433,7 +2441,7 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
   const contentTypeChoices = (contentFormats ?? []).filter(
     (f) => f.active && (activeCategory ? f.category === activeCategory : true),
   );
-  useEffect(() => { setTitle(task?.title ?? ""); setDescription(task?.description ?? ""); }, [task?.id]);
+  useEffect(() => { setTitle(task?.title ?? prefill?.title ?? ""); setDescription(task?.description ?? prefill?.description ?? ""); }, [task?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Picking/switching category in create mode clears a now-invalid content type
   // (each category has its own list).
   function pickCategory(next: TaskCategory) {
@@ -2461,7 +2469,9 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
   // assign to ("Myself" is meaningless otherwise — same gate as the "mine"
   // scope banner above).
   const canSelfAssign = Boolean(user?.editorId);
-  const [assignMode, setAssignMode] = useState<"self" | "assign">(canSelfAssign ? "self" : "assign");
+  // started for someone else (a strategy's step): Assign, with them picked
+  const [assignMode, setAssignMode] = useState<"self" | "assign">(
+    prefill?.editorId && prefill.editorId !== user?.editorId ? "assign" : canSelfAssign ? "self" : "assign");
   function setMode(next: "self" | "assign") {
     setAssignMode(next);
     if (creating) setDraft((d) => ({ ...d, editor_id: next === "self" ? (user?.editorId ?? null) : null }));
@@ -2475,9 +2485,12 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
   const cur = creating ? draft : {
     channel_id: task!.channel_id, editor_id: task!.editor_id, due_date: task!.due_date, start_date: task!.start_date, priority: task!.priority,
     status: task!.status, content_format_id: task!.content_format_id, attachments: task!.attachments ?? [], ad_team_id: task!.ad_team_id ?? null,
+    ad_persona: task!.ad_persona ?? null, ad_angle: task!.ad_angle ?? null, ad_format: task!.ad_format ?? null,
   };
   // An Ad task picks its team once there are teams (Settings › Tasks & time › Ads teams)
   const adByTeam = activeCategory === "ad" && (adTeams?.length ?? 0) > 0;
+  // ...and its Persona, Angle and Format from the Ads tracker's lists (null until they're there)
+  const adLists = useAdLists(activeCategory === "ad");
   // Project-only derived values: the selected project type drives its duration
   // (which bounds the Due Date) and its read-only points. Declared after `cur`.
   const isProject = activeCategory === "project";
@@ -2611,9 +2624,11 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
     const noWork = approving && task.link_required && !task.delivery_link;
     if (noWork && !window.confirm(`No work is attached to "${task.title}". Approve it anyway?`)) return;
     try {
-      await api(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(noWork ? { ...fields, approveWithoutWork: true } : fields) });
+      const r = await api<{ task: Task }>(`/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify(noWork ? { ...fields, approveWithoutWork: true } : fields) });
       onChanged();
-      toast.success(approving ? `Approved “${task.title}”.` : "Saved.");
+      // in the pod review chain, a step before the last passes it on (it stays in Review)
+      const passedTo = approving && r?.task?.status === "review" ? r.task.review_chain?.steps.find((st) => st.state === "now")?.who : null;
+      toast.success(passedTo ? `Approved “${task.title}”. It's with ${passedTo} now.` : approving ? `Approved “${task.title}”.` : "Saved.");
     }
     catch (e) { toast.error(e instanceof ApiError ? e.message : "Couldn't save."); }
   }
@@ -2641,8 +2656,22 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
     if (creating) setDraft((d) => ({ ...d, [localKey]: value }));
     else patch({ [apiKey]: value });
   }
+  // An Ad's Persona, Angle and Format: picked now or later, but all three before
+  // it's submitted for review (the server holds the same line)
+  const adDetailsMissing = activeCategory === "ad" && AD_DETAILS.some((d) => !cur[d.field]);
+  const adPick = (d: (typeof AD_DETAILS)[number]) => {
+    const v = cur[d.field];
+    const opts = adLists?.[d.key] ?? [];
+    return (
+      <select key={d.key} className="t" disabled={!creating && !canEditWork} value={v ?? ""} aria-label={d.word}
+        onChange={(e) => set(d.field, d.api, e.target.value || null)}>
+        <option value="">{`Pick ${d.word.toLowerCase()}`}</option>
+        {opts.concat(v && !opts.includes(v) ? [v] : []).map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    );
+  };
   // A board task must declare its category and belong to a brand (Project) —
-  // that's what its per-brand SID/AID is numbered against.
+  // that's what its per-brand SID is numbered against.
   // Admin tasks need no project; every other category is numbered per brand.
   // A Project must have its type picked first (it drives duration + points).
   // An Admin task is assigned to its creator, so the creator must be on the roster.
@@ -2668,6 +2697,7 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
         title: title.trim(), description, taskType: category, status: "todo",
         channelId: adByTeam ? null : draft.channel_id, editorId: toBucket ? null : draft.editor_id, dueDate: draft.due_date,
         ...(adByTeam ? { adTeamId: draft.ad_team_id } : {}),
+        ...(category === "ad" ? { adPersona: draft.ad_persona, adAngle: draft.ad_angle, adFormat: draft.ad_format } : {}),
         startDate: category === "project" ? draft.start_date : undefined,
         priority: draft.priority, contentFormatId: draft.content_format_id,
         ...(multiBrand && alsoBrands.some((b) => b !== draft.channel_id) ? { alsoBrands: alsoBrands.filter((b) => b !== draft.channel_id) } : {}),
@@ -2848,12 +2878,12 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
   );
   // Ads: the team it's made for instead of a brand (an older Ad task keeps showing its brand too)
   const teamRow = (
-    <Row label="Team" icon={ic(TB_ICON.tag)}>
-      <select className="t tp2-narrow" disabled={briefRo} value={cur.ad_team_id ?? ""} aria-label="Team this ad is for"
+    <Row label="Ad brand" icon={ic(TB_ICON.tag)}>
+      <select className="t tp2-narrow" disabled={briefRo} value={cur.ad_team_id ?? ""} aria-label="Ad brand this ad is for"
         onChange={(e) => set("ad_team_id", "adTeamId", e.target.value || null)}>
         <option value="">—</option>
         {(adTeams ?? []).concat(task?.ad_team_id && !(adTeams ?? []).some((x) => x.id === task.ad_team_id)
-          ? [{ id: task.ad_team_id, name: task.ad_team_name ?? "Team", leadName: "", active: false, tasks: 0 }] : [])
+          ? [{ id: task.ad_team_id, name: task.ad_team_name ?? "Ad brand", leadName: "", active: false, tasks: 0 }] : [])
           .map((x) => <option key={x.id} value={x.id}>{x.name}{x.leadName ? ` · ${x.leadName}` : ""}</option>)}
       </select>
     </Row>
@@ -3009,7 +3039,7 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
       : !title.trim() ? "Give the task a title."
       : elseNeedsBrief ? "Say what the work is in the Brief — Something else has no type to tell them."
       : adminNeedsRoster ? "You're not on the team roster yet, so a General task would have no owner. Add yourself on Team › Roster first."
-      : !adminTask && adByTeam && !draft.ad_team_id ? "Pick the team this ad is for — Ads are numbered per team."
+      : !adminTask && adByTeam && !draft.ad_team_id ? "Pick the ad brand this ad is for — ads are numbered across the ad brands."
       : !adminTask && !adByTeam && !draft.channel_id ? "Pick a brand — its tasks are numbered per brand."
       : category === "project" && contentTypeChoices.length === 0 ? "No project types yet. Add one under Settings › Tasks & time first."
       : category === "project" && !draft.content_format_id ? "Pick a project type."
@@ -3042,7 +3072,8 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
                 <h3><span>1</span>What kind of work</h3>
                 <div className={"tp2-kinds" + (category ? " picked" : "")} role="group" aria-label="Category">
                   {kinds.map((k) => (
-                    <button key={k.k} type="button" className={"tp2-kind" + (category === k.k ? " on" : "")} aria-pressed={category === k.k} onClick={() => pickCategory(k.k)}>
+                    <button key={k.k} type="button" className={"tp2-kind" + (category === k.k ? " on" : "")} aria-pressed={category === k.k}
+                      onClick={() => pickCategory(k.k)}>
                       <span className="tp2-kind-ic" aria-hidden="true">{k.icon}</span>
                       <b>{k.label}</b>
                       <small>{k.sub}</small>
@@ -3091,6 +3122,7 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
                     const subNeed = subs.reduce((n, s) => n + Math.max(0, goalOf.get(s.id)?.need ?? 0), 0);
                     return (
                       <button key={f.id} type="button" className={"tp2-type" + (f.counts_in_goal === false ? " off" : "") + (subNeed ? " goal" : "") + (within ? " within" : "")} aria-expanded={isOpen}
+                       
                         onClick={() => { setOtherPick(false); if (cur.content_format_id) onPickContentType(null); setOpenMain(isOpen ? null : f.id); }}>
                         <span>{f.icon} {f.name}</span>
                         <em className="tp2-type-kinds">{kindsWord(subs.length)}{subNeed ? ` · ${subNeed} to go` : ""} {isOpen ? "▴" : "▾"}</em>
@@ -3235,9 +3267,9 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
                 <div className="tp2-ngrid">
                   {!adminTask && (
                     <label className="tp2-ncell">
-                      <span>{adByTeam ? "Team" : "Brand"}</span>
+                      <span>{adByTeam ? "Ad brand" : "Brand"}</span>
                       {adByTeam ? (
-                        <select className="t" value={draft.ad_team_id ?? ""} aria-label="Team this ad is for" onChange={(e) => setDraft((d) => ({ ...d, ad_team_id: e.target.value || null }))}>
+                        <select className="t" value={draft.ad_team_id ?? ""} aria-label="Ad brand this ad is for" onChange={(e) => setDraft((d) => ({ ...d, ad_team_id: e.target.value || null }))}>
                           <option value="">Pick a team</option>
                           {(adTeams ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}{x.leadName ? ` · ${x.leadName}` : ""}</option>)}
                         </select>
@@ -3330,6 +3362,16 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
                     </div>
                   </div>
                 </div>
+                {activeCategory === "ad" && adLists && (
+                  <div className="tp2-adpick">
+                    <div className="tp2-ngrid tp2-ngrid3">
+                      {AD_DETAILS.map((d) => (
+                        <label key={d.key} className="tp2-ncell"><span>{d.word}</span>{adPick(d)}</label>
+                      ))}
+                    </div>
+                    <small className="tp2-faint">Pick them now or later. All three are needed before it goes for review.</small>
+                  </div>
+                )}
               </section>
 
               <section className="tp2-sec">
@@ -3466,6 +3508,16 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
             {dueRow}
             {otherRows}
             {placeRow}
+            {activeCategory === "ad" && adLists && (
+              <Row label="Ad details" icon={ic(TB_ICON.tag)}>
+                <div className="tp2-adbox">
+                  {AD_DETAILS.map((d) => <label key={d.key} className="tp2-adline"><span>{d.word}</span>{adPick(d)}</label>)}
+                  {adDetailsMissing && t.status !== "done" && t.status !== "review" && (
+                    <small className="tp2-faint">Pick all three before submitting for review.</small>
+                  )}
+                </div>
+              </Row>
+            )}
             {priorityRow}
             {typeRow}
             {(jobsN > 1 || (bulkOk && !briefRo && t.status !== "done")) && (
@@ -3507,6 +3559,7 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
           <TaskHistory taskId={t.id} title={t.title} />
           <Comments taskId={t.id} readOnly={ro} />
         </div>
+        {t.status === "review" && t.review_chain && <ReviewChain chain={t.review_chain} />}
         {canResolve ? (
           <div className={"tp2-dfoot tp2-review" + (backOpen ? " open" : "")}>
             {backOpen ? (
@@ -3526,7 +3579,16 @@ export function TaskPanel({ mode, task, canWrite, editors, channels: yourBrands,
                 <span className="tp2-review-say">{TB_ICON.info}<span>Reviewed the work? Approve it, or send it back with a note.</span></span>
                 <div className="tp2-review-acts">
                   <button type="button" className="btn" disabled={resolving} onClick={() => setBackOpen(true)}>↩ Send back</button>
-                  <button type="button" className="btn btn-primary" disabled={resolving} onClick={approve}>{resolving ? "Approving…" : "✓ Approve"}</button>
+                  <button type="button" className="btn btn-primary" disabled={resolving} onClick={approve}>
+                    {resolving ? "Approving…" : (() => {
+                      // in the pod review chain: the step after the one you approve as (a step up may
+                      // approve once it has waited), if any
+                      const steps = t.review_chain?.steps ?? [];
+                      const i = t.review_chain?.mine ?? steps.findIndex((st) => st.state === "now");
+                      const nx = i >= 0 ? steps[i + 1] : undefined;
+                      return nx ? `✓ Approve · to ${nx.key === "lead" ? "Team Lead" : nx.key === "manager" ? "Manager" : "Pod lead"}` : "✓ Approve";
+                    })()}
+                  </button>
                 </div>
               </>
             )}
@@ -4192,6 +4254,25 @@ function DayTimeline({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+// The pod review chain on a task in Review (server/src/review-route.js; Settings › Tasks &
+// time): each step — done, the one it's at, still to come — and the Managers' notice at the end.
+function ReviewChain({ chain }: { chain: NonNullable<Task["review_chain"]> }) {
+  return (
+    <div className="tp2-chain" aria-label="Pod review chain">
+      <span className="tp2-chainhd">Review chain</span>
+      {chain.steps.map((st, i) => (
+        <Fragment key={st.key}>
+          {i > 0 && <span className="tp2-chainsep" aria-hidden="true">→</span>}
+          <span className={`tp2-chainstep ${st.state}`} title={st.state === "done" ? "Approved" : st.state === "now" ? "Waiting for them now" : "Next"}>
+            {st.state === "done" ? "✓ " : ""}{st.who}
+          </span>
+        </Fragment>
+      ))}
+      {chain.notify && <><span className="tp2-chainsep" aria-hidden="true">→</span><span className="tp2-chainstep next">Managers told</span></>}
     </div>
   );
 }

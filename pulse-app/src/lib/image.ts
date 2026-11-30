@@ -36,3 +36,37 @@ export async function fileToSquareDataUrl(file: File, size = 640): Promise<strin
     URL.revokeObjectURL(url);
   }
 }
+
+// Shrink a user-picked picture, keeping its shape (no square crop), so its
+// longest side is at most `maxSide`, and return a WebP data URL (JPEG where the
+// browser can't make WebP). Used for a pod's picture (Pods › Decorate), which
+// is stored inline like people's photos; the server takes up to 600,000 characters.
+export async function fileToPictureDataUrl(file: File, maxSide = 900): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("Could not read image"));
+      i.src = url;
+    });
+    const make = (side: number, q: number) => {
+      const scale = Math.min(1, side / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas not supported");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const webp = canvas.toDataURL("image/webp", q);
+      return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", q);
+    };
+    let out = make(maxSide, 0.86);
+    if (out.length > 550000) out = make(Math.round(maxSide * 0.75), 0.75);
+    return out;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

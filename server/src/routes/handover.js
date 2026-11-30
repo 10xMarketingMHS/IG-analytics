@@ -104,7 +104,7 @@ export async function handoverFeed(req) {
   const { rows: found } = await pool.query(
     `select h.id, h.task_id as "taskId", t.title as "taskTitle", t.status as "taskStatus",
             -- the number the board shows (pages/tasks.tsx taskRef)
-            coalesce(t.sid, regexp_replace(t.ad_id, '^AdID', 'AID', 'i'), t.svid, t.pid, t.tid) as "taskRef",
+            coalesce(t.sid, t.ad_id, t.svid, t.pid, t.tid) as "taskRef",
             -- what kind of work it is, for its Inbox row (routes/inbox.js)
             t.task_type as "taskType", (select f.name from task_content_format f where f.id = t.content_format_id) as "workType",
             (select f.icon from task_content_format f where f.id = t.content_format_id) as "workIcon",

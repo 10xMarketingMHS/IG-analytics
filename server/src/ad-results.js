@@ -55,6 +55,8 @@ export function combine(ads) {
     leads: sumOf(ads, "leads"), conversions: sumOf(ads, "conversions"),
     roas: spend > 0 && revenue != null ? revenue / spend : avgOf(ads, "roas"),
     spend, revenue, score: scoreOf(ads),
+    // how often its ads were shown, added up (Animus, or the ad's own results)
+    impressions: sumOf(ads, "impressions"),
   };
 }
 

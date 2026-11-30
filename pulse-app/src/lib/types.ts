@@ -45,6 +45,9 @@ export type Editor = {
   // Counts in the Task Points rankings: false when a Super Admin switched them
   // out on the roster; null or true counts (see countsInTaskScore in lib/task-points).
   in_task_score?: boolean | null;
+  // the kinds of work they do (Settings › Tasks & time › Who does what): Set goals
+  // shows them only those task types. null = every kind.
+  work_kinds?: ("social" | "ad" | "service" | "project")[] | null;
   // The Team Lead this person reports to (Team › Roster); null for none.
   lead_editor_id?: string | null;
   // True when this editor is linked to a user with an admin role. Admins are
@@ -126,7 +129,7 @@ export type TaskPriority = "low" | "medium" | "high";
 // What kind of task it is — distinct from priority (how urgent). "content" is
 // reserved for auto-created (post-linked) tasks and isn't user-selectable.
 // "emergency" was dropped — priority "high" already covers urgency. "social"
-// and "ad" each carry a secondary id (SID/AdID) alongside the task's own TID.
+// and "ad" each carry a secondary id (SID/ADID) alongside the task's own TID.
 export type TaskType = "content" | "short_task" | "general" | "social" | "ad" | "admin" | "service" | "project";
 
 // Type-specific extras for social/ad tasks — optional, only meaningful when
@@ -289,6 +292,9 @@ export type Task = {
   review_by?: string | null;
   // who exactly may review it now, by name ("vasanth", "Rahul or Kamesh")
   review_names?: string | null;
+  // the pod review chain (Settings › Tasks & time): its steps, done / now / still to come,
+  // and whether the Managers are told at the end; null for any other review
+  review_chain?: { steps: { key: "pod" | "lead" | "manager"; who: string; state: "done" | "now" | "next" }[]; notify: boolean; mine?: number | null } | null;
   // The assignee's break state — offsets the countdown by however long
   // they've been (or are currently) on break, shared across every task
   // they have running. See use-break.ts.
@@ -323,6 +329,10 @@ export type Task = {
   // Ads: the team it's made for (lib/ad-teams.ts), which numbers it instead of a brand
   ad_team_id?: string | null;
   ad_team_name?: string | null;
+  // Ads: its Persona, Angle and Format (lib/ad-tracker.ts AD_DETAILS)
+  ad_persona?: string | null;
+  ad_angle?: string | null;
+  ad_format?: string | null;
 };
 
 // GET/POST /break/* — one editor's shared daily break budget (see
@@ -364,7 +374,7 @@ export type TaskTimeRule = {
 export type ActivityVerb =
   | "created" | "completed" | "assigned" | "commented" | "published"
   | "stage_completed" | "channel_added" | "editor_added"
-  | "review_requested" | "review_copied" | "sent_back" | "reopened" | "deleted"
+  | "review_requested" | "review_copied" | "review_finished" | "sent_back" | "reopened" | "deleted"
   | "held" | "resumed" | "accepted" | "password_reset_requested" | "password_reset" | "sod_submitted"
   // Attendance (Start day, a lead's marks, nudges, corrections, the no-SOD alert)
   | "attendance_check_in" | "attendance_no_sod" | "attendance_nudge" | "attendance_marked" | "attendance_excused"

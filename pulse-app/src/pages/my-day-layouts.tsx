@@ -104,9 +104,9 @@ function ordinal(n: number) {
   return `${n}${s}`;
 }
 
-// The number people know a task by: its brand's SID/AID/SVID/PID, else the TID.
+// The number people know a task by: its brand's SID/SVID/PID or its ADID, else the TID.
 export function taskRef(t: Task) {
-  return t.sid || t.ad_id?.replace(/^AdID/i, "AID") || t.svid || t.pid || t.tid || "";
+  return t.sid || t.ad_id?.replace(/^(AID|AdID)-/, "ADID-") || t.svid || t.pid || t.tid || "";
 }
 
 // Solid colours dark enough for white initials, one per person by name.

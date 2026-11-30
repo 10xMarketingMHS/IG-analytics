@@ -8,7 +8,8 @@ import { CALENDAR_DEFAULTS, normalizeCalendar } from "../work-calendar.js";
 import { ATTENDANCE_DEFAULTS, clearSettingsCache, normalizeAttendance, validBands } from "../attendance.js";
 import { clearCapacityCache } from "./goals.js";
 import { isSuperHere } from "../super-admin.js";
-import { HANDOFF_HOURS, REVIEW_DEFAULTS, handoffOrderError, normalizeReview } from "../review-route.js";
+import { HANDOFF_HOURS, REVIEW_DEFAULTS, handoffOrderError, normalizePodReview, normalizeReview } from "../review-route.js";
+import { POD_MAX_LIMIT, podMaxOf } from "../pod-model.js";
 
 // Settings › General: the organisation's name, the week start and the work
 // calendar. Anyone signed in can read them (the sidebar shows the name, date
@@ -54,6 +55,14 @@ const PatchSchema = z.object({
   // count as a Schedule job of theirs? Off (the default): only their Schedule
   // tasks count, such as the daily social-desk task.
   scheduling: z.object({ perPostJob: z.boolean() }).optional(),
+  // Pods (Settings › Workspace): the most people a pod may have (../pod-model.js)
+  pods: z.object({ maxPeople: z.number().int().min(1).max(POD_MAX_LIMIT) }).optional(),
+  // The pod review chain (Settings › Tasks & time; ../review-route.js): a pod member's
+  // Social and Ads work reviewed in turn — Pod lead, Team Lead, Manager (approves or is told)
+  podReview: z.object({
+    on: z.boolean(), pod: z.boolean(), lead: z.boolean(), manager: z.enum(["approve", "notify", "off"]),
+    passHours: z.number().int().refine((h) => HANDOFF_HOURS.includes(h)).nullable(),
+  }).optional(),
   // Review hand-offs (Settings › Tasks & time; ../review-route.js): hours a
   // review waits before the Team Leads, the Asst. Managers, then the Managers
   // can review it too. null: never (Asst. Managers: with the Managers).
@@ -77,7 +86,9 @@ async function readOrg(orgId) {
     calendarSaved: !!s.calendar,
     attendance: normalizeAttendance(s.attendance),
     scheduling: { perPostJob: s.scheduling?.perPostJob === true },
+    pods: { maxPeople: podMaxOf(s) },
     review: normalizeReview(s.review),
+    podReview: normalizePodReview(s.podReview),
     canSaveSettings: withSettings,
   };
 }
@@ -107,8 +118,8 @@ orgRouter.patch("/org", async (req, res, next) => {
     // the attendance rules; before that, as ever, an admin (or a Set goals grantee
     // for the calendar). The Super Admin's own parts are checked below either way.
     const a = await callerAccess(req);
-    const general = d.name !== undefined || d.weekStart !== undefined || d.calendar !== undefined;
-    const tasksPart = d.scheduling !== undefined || d.review !== undefined;
+    const general = d.name !== undefined || d.weekStart !== undefined || d.calendar !== undefined || d.pods !== undefined;
+    const tasksPart = d.scheduling !== undefined || d.review !== undefined || d.podReview !== undefined;
     if (a.pages && !a.super) {
       if ((general && !a.pages.setGeneral.change) || (d.attendance !== undefined && !a.pages.setAttendance.change)
           || (tasksPart && !a.pages.setTasks.change)) {
@@ -116,13 +127,13 @@ orgRouter.patch("/org", async (req, res, next) => {
       }
     } else if (!a.super) {
       if (tasksPart && req.role !== "admin") {
-        return res.status(403).json({ error: d.review ? "Only an admin can change the review hand-offs." : "Only an admin can change how scheduling counts." });
+        return res.status(403).json({ error: d.review ? "Only an admin can change the review hand-offs." : d.podReview ? "Only an admin can change the pod review chain." : "Only an admin can change how scheduling counts." });
       }
       if (req.role !== "admin" && !(await hasActiveGrant(req.orgId, req.user.sub, "edit_goals"))) {
         return res.status(403).json({ error: "You don't have access to this." });
       }
-      if ((d.name !== undefined || d.weekStart !== undefined || d.attendance !== undefined) && req.role !== "admin") {
-        return res.status(403).json({ error: "Only an admin can change the workspace name, week start or attendance rules." });
+      if ((d.name !== undefined || d.weekStart !== undefined || d.attendance !== undefined || d.pods !== undefined) && req.role !== "admin") {
+        return res.status(403).json({ error: "Only an admin can change the workspace name, week start, pod size or attendance rules." });
       }
     }
     // The work calendar, the attendance penalties and who sees the team's
@@ -164,7 +175,7 @@ orgRouter.patch("/org", async (req, res, next) => {
       }
     }
     if (d.name !== undefined) await pool.query("update org set name = $2 where id = $1", [req.orgId, d.name]);
-    if (d.weekStart !== undefined || d.calendar !== undefined || d.attendance !== undefined || d.scheduling !== undefined || d.review !== undefined) {
+    if (d.weekStart !== undefined || d.calendar !== undefined || d.attendance !== undefined || d.scheduling !== undefined || d.review !== undefined || d.pods !== undefined || d.podReview !== undefined) {
       if (!(await hasColumn("org", "settings"))) {
         return res.status(409).json({ error: "These settings need a database update first — ask whoever runs the database to apply 20261023120000_org_settings_notify_prefs." });
       }
@@ -173,6 +184,8 @@ orgRouter.patch("/org", async (req, res, next) => {
       if (d.calendar !== undefined) patch.calendar = nextCal;
       if (d.scheduling !== undefined) patch.scheduling = d.scheduling;
       if (d.review !== undefined) patch.review = d.review;
+      if (d.pods !== undefined) patch.pods = d.pods;
+      if (d.podReview !== undefined) patch.podReview = d.podReview;
       await pool.query("update org set settings = coalesce(settings, '{}'::jsonb) || $2::jsonb where id = $1", [req.orgId, JSON.stringify(patch)]);
       // Attendance merges, so the date attendance started (since) is kept.
       if (d.attendance !== undefined) {

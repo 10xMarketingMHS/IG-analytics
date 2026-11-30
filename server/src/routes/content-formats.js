@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pool } from "../db.js";
 import { requirePermission } from "../permissions.js";
 import { isSuperHere } from "../super-admin.js";
+import { logActivity } from "../activity.js";
 import { hasColumn } from "../schema-flags.js";
 import { followTypeTick } from "../scheduling.js";
 import { followAdTypeTick } from "../ad-uploads.js";
@@ -293,6 +294,103 @@ contentFormatsRouter.patch("/content-formats/:id", requirePermission("task_setti
 
 // Soft-delete — tasks and rules already using it keep displaying correctly
 // (name/icon still resolve); it just stops being offered for new ones.
+// Merge a main type's sub-types into it (Settings › Tasks & time › Ads teams): for
+// sub-types that only said the brand (VSL Ad, MHS Ad, LLW Ad under OG Ad Video)
+// when the Ads team already says it. Their tasks move to the main type (each keeps
+// its Ads team), people's goals and the brand goals add up on it (a goal's frozen
+// points per job averaged by jobs, so nobody's goal points change), it takes the
+// busiest sub-type's points, time and settings, and the sub-types are switched off
+// (removed from the lists; history kept). The Super Admin's: it moves tasks and goals.
+//   POST /content-formats/:id/merge-subtypes   { dryRun? } → what moves (and, not a dry run, does it)
+contentFormatsRouter.post("/content-formats/:id/merge-subtypes", requirePermission("task_settings"), async (req, res, next) => {
+  if (!z.string().uuid().safeParse(req.params.id).success) return res.status(404).json({ error: "Type not found." });
+  const dryRun = req.body?.dryRun === true;
+  try {
+    if (!(await parentCol())) return res.status(409).json({ error: "Sub-types need a database update first." });
+    if (!(await isSuperHere(req))) return res.status(403).json({ error: "Only a Super Admin can merge task types: it moves tasks and goals." });
+    const withBrand = await hasColumn("brand_goal", "jobs");
+    const pts = (await hasColumn("editor_goal", "points")) ? "points" : null;
+    const cols = [];
+    for (const c of ["counts_in_goal", "review_link_required", "to_scheduling", "self_close", "checklist", "metric_tier", "schedule_job"]) {
+      if (await hasColumn("task_content_format", c)) cols.push(c);
+    }
+    const withScheduleAs = await hasColumn("task_content_format", "schedule_as");
+    const out = await treeTx(req.orgId, async (db) => {
+      const { rows: [main] } = await db.query(
+        "select id, name, points::float as points from task_content_format where id = $1 and org_id = $2 and active and parent_id is null",
+        [req.params.id, req.orgId],
+      );
+      if (!main) return { status: 404, error: "That main type wasn't found." };
+      const { rows: subs } = await db.query(
+        `select f.id, f.name, f.points::float as points, (select count(*)::int from task t where t.content_format_id = f.id) as tasks
+           from task_content_format f where f.parent_id = $1 and f.org_id = $2 and f.active order by tasks desc, f.name`,
+        [main.id, req.orgId],
+      );
+      if (!subs.length) return { status: 400, error: `${main.name} has no sub-types to merge.` };
+      const ids = subs.map((s) => s.id);
+      const goals = await db.query("select count(*)::int as n, count(distinct editor_id)::int as people from editor_goal where content_format_id = any($1::uuid[]) and jc > 0", [ids]);
+      const brand = withBrand ? await db.query("select count(*)::int as n from brand_goal where content_format_id = any($1::uuid[])", [ids]) : { rows: [{ n: 0 }] };
+      const rule = await db.query("select hours::float as hours from task_time_rule where content_format_id = $1 and editor_id is null", [subs[0].id]);
+      const plan = {
+        main: main.name, subTypes: subs.map((s) => ({ name: s.name, tasks: s.tasks })),
+        tasks: subs.reduce((n, s) => n + s.tasks, 0), goals: goals.rows[0].n, people: goals.rows[0].people, brandGoals: brand.rows[0].n,
+        // the busiest sub-type's points and time become the main type's
+        takesFrom: subs[0].name, points: subs[0].points, hours: rule.rows[0]?.hours ?? null,
+      };
+      if (dryRun) return { plan };
+      await db.query("update task set content_format_id = $1 where content_format_id = any($2::uuid[]) and org_id = $3", [main.id, ids, req.orgId]);
+      // people's goals: added up per person and month; points per job averaged by jobs
+      const ptsIns = pts ? ", sum(jc * coalesce(points, $3)) / nullif(sum(jc), 0)" : "";
+      const ptsSet = pts
+        ? `points = case when editor_goal.jc + excluded.jc = 0 then coalesce(excluded.points, editor_goal.points)
+             else (editor_goal.jc * coalesce(editor_goal.points, $3) + excluded.jc * coalesce(excluded.points, $3)) / (editor_goal.jc + excluded.jc) end,`
+        : "";
+      await db.query(
+        `insert into editor_goal (org_id, editor_id, content_format_id, period_month, jc, jph${pts ? ", points" : ""})
+         select org_id, editor_id, $1, period_month, sum(jc)::int, max(jph)${ptsIns}
+           from editor_goal where content_format_id = any($2::uuid[]) group by org_id, editor_id, period_month
+         on conflict (org_id, editor_id, content_format_id, period_month) do update set
+           ${ptsSet}
+           jph = case when editor_goal.jc = 0 then excluded.jph else editor_goal.jph end,
+           jc = editor_goal.jc + excluded.jc, updated_at = now()`,
+        pts ? [main.id, ids, plan.points] : [main.id, ids],
+      );
+      await db.query("delete from editor_goal where content_format_id = any($1::uuid[])", [ids]);
+      if (withBrand) {
+        await db.query(
+          `insert into brand_goal (org_id, period_month, content_format_id, channel_id, ad_team_id, jobs)
+           select org_id, period_month, $1, channel_id, ad_team_id, sum(jobs)::int from brand_goal
+            where content_format_id = any($2::uuid[]) group by org_id, period_month, channel_id, ad_team_id
+           on conflict (org_id, period_month, content_format_id, (coalesce(channel_id, ad_team_id))) do update set jobs = brand_goal.jobs + excluded.jobs`,
+          [main.id, ids],
+        );
+        await db.query("delete from brand_goal where content_format_id = any($1::uuid[])", [ids]);
+      }
+      // the main type takes the busiest sub-type's points, time and settings (it was only a heading)
+      await db.query(
+        `update task_content_format m set points = s.points${cols.map((c) => `, ${c} = s.${c}`).join("")}
+           from task_content_format s where m.id = $1 and s.id = $2`,
+        [main.id, subs[0].id],
+      );
+      if (plan.hours != null) {
+        const { rowCount } = await db.query("update task_time_rule set hours = $2, updated_at = now() where content_format_id = $1 and editor_id is null", [main.id, plan.hours]);
+        if (!rowCount) await db.query("insert into task_time_rule (org_id, content_format_id, hours) values ($1, $2, $3)", [req.orgId, main.id, plan.hours]);
+      }
+      if (withScheduleAs) await db.query("update task_content_format set schedule_as = $1 where schedule_as = any($2::uuid[])", [main.id, ids]);
+      await db.query("update task_content_format set active = false, parent_id = null where id = any($1::uuid[])", [ids]);
+      await logActivity({
+        orgId: req.orgId, actorId: req.user.sub, verb: "types_merged", entityType: "content_format", entityId: main.id,
+        summary: `Merged ${subs.map((s) => s.name).join(", ")} into ${main.name}`, meta: plan,
+      }, db);
+      return { plan, done: true };
+    });
+    if (out.error) return res.status(out.status).json({ error: out.error });
+    res.json(out);
+  } catch (err) {
+    next(err);
+  }
+});
+
 contentFormatsRouter.delete("/content-formats/:id", requirePermission("task_settings"), async (req, res, next) => {
   try {
     const tree = await parentCol();

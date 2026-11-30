@@ -46,7 +46,7 @@ connectionsRouter.get("/connections", async (req, res, next) => {
 });
 
 const NewSchema = z.object({
-  teamId: z.string({ required_error: "Pick the Ads team it connects to." }).uuid("Pick the Ads team it connects to."),
+  teamId: z.string({ required_error: "Pick the ad brand it connects to." }).uuid("Pick the ad brand it connects to."),
   label: z.string().trim().max(60, "Keep the name under 60 characters.").optional(),
 });
 
@@ -57,7 +57,7 @@ connectionsRouter.post("/connections", async (req, res, next) => {
     if (!(await ready())) return res.status(409).json({ error: NEEDS_DB });
     if (!(await mayManage(req))) return res.status(403).json({ error: NOT_MANAGER });
     const { rows: [team] } = await pool.query("select id from ad_team where id = $1 and org_id = $2 and active", [parsed.data.teamId, req.orgId]);
-    if (!team) return res.status(400).json({ error: "Pick the Ads team it connects to." });
+    if (!team) return res.status(400).json({ error: "Pick the ad brand it connects to." });
     const secret = newSecret();
     const { rows: [made] } = await pool.query(
       `insert into app_connection (org_id, ad_team_id, app, label, secret_hash, created_by)

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test:leave": "node scripts/leave-math-test.mjs"
+    "test:leave": "node scripts/leave-math-test.mjs",
+    "test:pods": "node scripts/pod-model-test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

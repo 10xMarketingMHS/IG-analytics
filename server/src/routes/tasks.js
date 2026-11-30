@@ -5,7 +5,9 @@ import { requireEditor } from "../resolve-workspace.js";
 import { requireActiveEod } from "./eod.js";
 import { assignLimits, hasActiveGrant } from "../permissions.js";
 import { callerAccess } from "../page-access.js";
-import { reviewContext, routeReview, waitWords, withReview } from "../review-route.js";
+import { chainManagers, chainStages, chainStepOf, chainWords, reviewContext, routeReview, waitWords, withReview } from "../review-route.js";
+// the pod review chain's step on a task in Review (20261130120000_pod_review_chain)
+const reviewStageReady = () => hasColumn("task", "review_stage");
 import { logActivity } from "../activity.js";
 import { postInGeneral } from "./chat.js";
 import { BRANDS_ONLY, MAX_JOBS, SEVERAL_ONLY, jobsOf, severalNamed } from "../job-count.js";
@@ -14,8 +16,9 @@ import { callerScope } from "../attendance.js";
 import { closePendingHandovers } from "../handover.js";
 import { hasColumn } from "../schema-flags.js";
 import { coverFrom } from "../goal-score.js";
-import { enterScheduling, isScheduler, leaveScheduling, scheduleTypeIds, schedulerIds, schedulingReady } from "../scheduling.js";
-import { adTeamsReady, enterUploads, leaveUploads, nextTeamAid, uploadsReady } from "../ad-uploads.js";
+import { enterScheduling, isScheduler, leaveScheduling, scheduleTypeIds, schedulerIds, schedulersFor, schedulingReady } from "../scheduling.js";
+import { adTeamsReady, enterUploads, leaveUploads, uploadsReady } from "../ad-uploads.js";
+import { AD_DETAIL_KEYS, addTaskEntry, adDetailsReady, checkAdDetails, takeAdid } from "../ad-tracker.js";
 import { parentTypeOf, taskTypeError } from "../type-tree.js";
 import { isSuperHere } from "../super-admin.js";
 import { isHoliday, normalizeCalendar } from "../work-calendar.js";
@@ -92,9 +95,14 @@ const TaskSchema = z.object({
   // admin-manageable task_content_format list. Optional — not every task
   // (e.g. a short/general task) has one.
   contentFormatId: z.string().uuid().nullable().optional(),
-  // Ads: the team it's made for (Settings › Tasks & time › Ads teams), which
-  // numbers it (AID per team) instead of a brand.
+  // Ads: the team it's made for (Settings › Tasks & time › Ads teams). Its
+  // number is its ADID, one count across every team.
   adTeamId: z.string().uuid().nullable().optional(),
+  // Ads: its Persona, Angle and Format, from Ads › Tracker › Lists — optional
+  // when it's made, needed before it's handed in (PATCH below)
+  adPersona: z.string().trim().max(120).nullable().optional(),
+  adAngle: z.string().trim().max(120).nullable().optional(),
+  adFormat: z.string().trim().max(120).nullable().optional(),
   // Social work posted on more brands than its own (kept in meta.alsoBrands):
   // one task, reviewed and scored once; each other brand gets a posting copy
   // when it's approved (makePostingCopies below).
@@ -139,34 +147,25 @@ const TaskSchema = z.object({
 // per-brand AID — see nextBrandTaskRef. Either id searches straight to its
 // parent task (see GET /tasks' q filter).
 export async function nextTaskRef(orgId, kind) {
-  const prefix = { tid: "TID", sid: "SID", adid: "AID" }[kind];
+  const prefix = { tid: "TID", sid: "SID", adid: "ADID" }[kind];
   const { rows } = await pool.query("select next_task_ref($1, $2) as n", [orgId, kind]);
   return `${prefix}-${String(rows[0].n).padStart(5, "0")}`;
 }
 
 // Per-brand (workspace) SID / AID — the numbering resets per brand, so each
-// brand carries its own SID-00001…/AID-00001… sequence. Mirrors nextTaskRef
+// brand carries its own SID-00001… sequence. Mirrors nextTaskRef
 // but keyed by channel_id via next_brand_task_ref().
 export async function nextBrandTaskRef(channelId, kind) {
-  const prefix = { sid: "SID", adid: "AID", svid: "SVID", pid: "PID" }[kind];
+  const prefix = { sid: "SID", adid: "ADID", svid: "SVID", pid: "PID" }[kind];
   const { rows } = await pool.query("select next_brand_task_ref($1, $2) as n", [channelId, kind]);
   return `${prefix}-${String(rows[0].n).padStart(5, "0")}`;
 }
 
-// An Ad task's AID: the next in its team (with none, its brand), passing over
-// any number a task of that team or brand already holds — an ad moved in from
-// another team, or one that keeps an older brand, may hold it already.
-async function nextFreeAid(teamId, channelId) {
-  const teams = await adTeamsReady();
-  for (;;) {
-    const aid = teamId ? await nextTeamAid(teamId) : await nextBrandTaskRef(channelId, "adid");
-    const { rowCount } = await pool.query(
-      `select 1 from task where ad_id = $1 and (${teams ? "ad_team_id = $2 or " : ""}channel_id = $3) limit 1`,
-      teams ? [aid, teamId ?? null, channelId ?? null] : [aid, null, channelId ?? null],
-    );
-    if (!rowCount) return aid;
-  }
-}
+// An Ad task's ADID: the next number on the Ads tracker's counter (../ad-tracker.js
+// takeAdid) — one number per ad, across every Ads team, and the same number its
+// tracker row gets once approved. Null until the tracker is started (it's
+// numbered then).
+const nextAdid = (orgId) => takeAdid(orgId);
 const activeTeam = async (id, orgId) =>
   (await adTeamsReady()) && (await pool.query("select 1 from ad_team where id = $1 and org_id = $2 and active", [id, orgId])).rowCount > 0;
 
@@ -191,6 +190,8 @@ const SELECT = `
          (to_jsonb(t)->>'covered_from_editor_id')::uuid as covered_from_editor_id,
          -- Time spent waiting for a reviewer, taken off lateness when scoring.
          t.review_started_at, t.review_wait_seconds::float as review_wait_seconds,
+         -- the pod review chain's step (../review-route.js), while it's in Review
+         to_jsonb(t)->>'review_stage' as review_stage,
          -- The assignee made this task for themselves (marked in the UI, so
          -- reviewers and My Team can tell it from assigned work).
          (t.created_by is not null and exists (
@@ -204,6 +205,7 @@ const SELECT = `
          -- Ad uploads after approval (../ad-uploads.js), the same way: ad_count: taskSelect()
          (to_jsonb(t)->>'upload_from')::timestamptz as upload_from, /*ad_count*/0 as ad_count,
          (to_jsonb(t)->>'ad_team_id')::uuid as ad_team_id, /*ad_team_name*/null::text as ad_team_name,
+         to_jsonb(t)->>'ad_persona' as ad_persona, to_jsonb(t)->>'ad_angle' as ad_angle, to_jsonb(t)->>'ad_format' as ad_format,
          e.name as editor_name, e.image_url as editor_image,
          coalesce(hue.name, hu.name, hu.email) as held_by_name,
          -- The assignee's break, so the client can offset the countdown by
@@ -450,14 +452,15 @@ tasksRouter.get("/tasks/next-ref", async (req, res, next) => {
     const cat = String(req.query.category ?? "");
     const id = (v) => (z.string().uuid().safeParse(v).success ? v : null);
     const kind = { social: "sid", ad: "adid", service: "svid", project: "pid" }[cat];
-    const prefix = { social: "SID", ad: "AID", service: "SVID", project: "PID", admin: "TID" }[cat];
+    const prefix = { social: "SID", ad: "ADID", service: "SVID", project: "PID", admin: "TID" }[cat];
     if (!prefix) return res.json({ ref: null });
     let n = null;
     if (cat === "admin") {
       n = (await pool.query("select next_val from task_ref_seq where org_id = $1 and kind = 'tid'", [req.orgId])).rows[0]?.next_val ?? 1;
-    } else if (cat === "ad" && id(req.query.adTeamId)) {
-      const { rows } = await pool.query("select next_aid from ad_team where id = $1 and org_id = $2", [req.query.adTeamId, req.orgId]);
-      n = rows.length ? Number(rows[0].next_aid) + 1 : null;
+    } else if (cat === "ad") {
+      // one ADID per ad, across teams: the Ads tracker's next number
+      const { rows } = await pool.query("select next_no from ad_tracker where org_id = $1", [req.orgId]).catch(() => ({ rows: [] }));
+      return res.json({ ref: rows[0]?.next_no != null ? `ADID ${rows[0].next_no}` : null });
     } else if (id(req.query.channelId)) {
       const { rows } = await pool.query(
         "select (select next_val from task_brand_ref_seq where channel_id = w.id and kind = $3) as n from workspace w where w.id = $1 and w.org_id = $2",
@@ -520,10 +523,11 @@ tasksRouter.get("/tasks", async (req, res, next) => {
       params.push(req.query.dueAfter);
       clauses.push(`t.due_date >= $${params.length}`);
     }
-    // Global lookup by reference id (TID/SID/AdID) or a plain title match —
+    // Global lookup by reference id (TID/SID/ADID) or a plain title match —
     // exact id hits are what the search bar is really for, title is a bonus.
     if (req.query.q) {
-      params.push(`%${req.query.q}%`);
+      // an old "AID-00107" (or "AdID-") finds what's now ADID-00107
+      params.push(`%${String(req.query.q).replace(/^\s*Ad?ID-/i, "ADID-")}%`);
       clauses.push(`(t.tid ilike $${params.length} or t.sid ilike $${params.length} or t.ad_id ilike $${params.length} or t.svid ilike $${params.length} or t.title ilike $${params.length})`);
     }
     // Nobody sees the tasks of someone above them in the hierarchy (the Super
@@ -575,6 +579,8 @@ tasksRouter.post("/tasks", requireEditor, requireActiveEod, async (req, res, nex
   try {
     const outside = await outsideOrgError(req.orgId, d);
     if (outside) return res.status(400).json({ error: outside });
+    const badDetail = d.taskType === "ad" && (await adDetailsReady()) ? await checkAdDetails(req.orgId, d) : null;
+    if (badDetail) return res.status(400).json({ error: badDetail });
     // This endpoint is for manual tasks only (auto-created ones are inserted
     // directly by syncPostTask) — default to "general".
     const taskType = d.taskType ?? "general";
@@ -644,13 +650,13 @@ tasksRouter.post("/tasks", requireEditor, requireActiveEod, async (req, res, nex
     let adTeamId = null;
     if (taskType === "ad" && d.adTeamId) {
       const ok = (await adTeamsReady()) && (await pool.query("select 1 from ad_team where id = $1 and org_id = $2 and active", [d.adTeamId, req.orgId])).rowCount;
-      if (!ok) return res.status(400).json({ error: "Pick the team this ad is for." });
+      if (!ok) return res.status(400).json({ error: "Pick the ad brand this ad is for." });
       adTeamId = d.adTeamId;
     }
     // Social / Ads / Service / Project tasks are numbered per brand (Ads: per
     // team), so they must belong to one — enforce it up front rather than minting an orphan id.
     if (taskType === "ad" && !channelId && !adTeamId) {
-      return res.status(400).json({ error: "Pick the team this ad is for — Ads are numbered per team." });
+      return res.status(400).json({ error: "Pick the ad brand this ad is for." });
     }
     if ((taskType === "social" || taskType === "service" || taskType === "project") && !channelId) {
       return res.status(400).json({ error: "Pick a Brand — Social, Service and Project tasks are numbered per brand." });
@@ -695,7 +701,7 @@ tasksRouter.post("/tasks", requireEditor, requireActiveEod, async (req, res, nex
     const perJob = isAdminTask || (d.budgetHours != null && !accepted) ? null : await resolveBudgetHours(req.orgId, assigneeId, contentFormatId);
     const budgetHours = isAdminTask ? null
       : d.budgetHours != null && !accepted ? d.budgetHours
-      : perJob != null ? Math.round(Number(perJob) * jobs * 100) / 100 : null;
+      : perJob != null ? Math.round(Number(perJob) * jobs * 10000) / 10000 : null; // to the second (20261128120000_minute_times)
     // The clock never starts at creation: an assigned task's starts on Accept,
     // one you made for yourself when you press Start (see PATCH). A morning plan
     // full of new tasks would otherwise start every timer at once.
@@ -705,11 +711,11 @@ tasksRouter.post("/tasks", requireEditor, requireActiveEod, async (req, res, nex
     // SVID. Admin tasks get a TID only.
     const tid = await nextTaskRef(req.orgId, "tid");
     const sid = taskType === "social" ? await nextBrandTaskRef(channelId, "sid") : null;
-    const adId = taskType !== "ad" ? null : await nextFreeAid(adTeamId, channelId);
+    const adId = taskType !== "ad" ? null : await nextAdid(req.orgId);
     const svid = taskType === "service" ? await nextBrandTaskRef(channelId, "svid") : null;
     const pid = isProject ? await nextBrandTaskRef(channelId, "pid") : null;
     // Atomically claim the next per-org Task ID (serial, "TASK-####") and
-    // insert in one statement, alongside the TID/SID/AdID system above —
+    // insert in one statement, alongside the TID/SID/ADID system above —
     // both id schemes point at the same row.
     const { rows } = await pool.query(
       `with s as (update org set task_seq = task_seq + 1 where id = $1 returning task_seq)
@@ -753,6 +759,10 @@ tasksRouter.post("/tasks", requireEditor, requireActiveEod, async (req, res, nex
     const assignedBy = d.editorId && d.editorId !== creatorEid ? req.user.sub : null;
     await pool.query("update task set created_by = $2, assigned_by = $3 where id = $1", [rows[0].id, req.user.sub, assignedBy]);
     if (adTeamId) await pool.query("update task set ad_team_id = $2 where id = $1", [rows[0].id, adTeamId]);
+    if (taskType === "ad" && (await adDetailsReady()) && AD_DETAIL_KEYS.some(([k]) => d[k])) {
+      await pool.query("update task set ad_persona = $2, ad_angle = $3, ad_format = $4 where id = $1",
+        [rows[0].id, d.adPersona || null, d.adAngle || null, d.adFormat || null]);
+    }
     if (typeof d.reviewLinkRequired === "boolean" && (await canAssignTasks(req))) {
       await pool.query("update task set review_link_required = $2 where id = $1", [rows[0].id, d.reviewLinkRequired]);
     }
@@ -802,7 +812,7 @@ const FinishedSchema = z.object({
   editorId: z.string().uuid("Pick who did it."),
   contentFormatId: z.string().uuid("Pick its type."),
   channelId: z.string().uuid("Pick its brand.").nullable().optional(),
-  adTeamId: z.string().uuid("Pick its Ads team.").nullable().optional(),
+  adTeamId: z.string().uuid("Pick its ad brand.").nullable().optional(),
   count: z.number().int().min(1, "At least 1 job.").max(100, "At most 100 at a time."),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the day it was done."),
   hoursEach: z.number().min(0.25, "At least 15 minutes each.").max(200).nullable().optional(),
@@ -837,10 +847,10 @@ tasksRouter.post("/tasks/finished", requireEditor, async (req, res, next) => {
     let adTeamId = null;
     if (taskType === "ad" && d.adTeamId) {
       const ok = (await adTeamsReady()) && (await pool.query("select 1 from ad_team where id = $1 and org_id = $2 and active", [d.adTeamId, req.orgId])).rowCount;
-      if (!ok) return res.status(400).json({ error: "Pick its Ads team." });
+      if (!ok) return res.status(400).json({ error: "Pick its ad brand." });
       adTeamId = d.adTeamId;
     }
-    if (!adTeamId && !ch) return res.status(400).json({ error: taskType === "ad" ? "Pick its Ads team." : "Pick its brand." });
+    if (!adTeamId && !ch) return res.status(400).json({ error: taskType === "ad" ? "Pick its ad brand." : "Pick its brand." });
     const channelId = adTeamId ? null : d.channelId;
     // the time each took: as given, else the type's time for them (other work counts by it)
     const hours = d.hoursEach ?? (await resolveBudgetHours(req.orgId, d.editorId, cf.id));
@@ -849,7 +859,7 @@ tasksRouter.post("/tasks/finished", requireEditor, async (req, res, next) => {
     for (let i = 1; i <= d.count; i++) {
       const tid = await nextTaskRef(req.orgId, "tid");
       const sid = taskType === "social" ? await nextBrandTaskRef(channelId, "sid") : null;
-      const adId = taskType === "ad" ? await nextFreeAid(adTeamId, channelId) : null;
+      const adId = taskType === "ad" ? await nextAdid(req.orgId) : null;
       const svid = taskType === "service" ? await nextBrandTaskRef(channelId, "svid") : null;
       const pid = taskType === "project" ? await nextBrandTaskRef(channelId, "pid") : null;
       const title = `${d.title || cf.name}${d.count > 1 ? ` ${i}` : ""}`;
@@ -913,10 +923,12 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
   try {
     const outside = await outsideOrgError(req.orgId, d);
     if (outside) return res.status(400).json({ error: outside });
+    const badDetail = (await adDetailsReady()) ? await checkAdDetails(req.orgId, d) : null;
+    if (badDetail) return res.status(400).json({ error: badDetail });
     // Capture prior state so we can spawn the next occurrence on completion,
     // guard task_type for post-linked tasks, and re-resolve the time budget.
     const prior = (await pool.query(
-      "select status, recurrence, post_id, editor_id, channel_id, content_format_id, accepted, budget_hours, budget_started_at, budget_used_seconds, on_hold, sid, ad_id, svid, pid, start_date, due_date, revision, task_type, delivery_link, review_link_required, title, description, priority, content_type, platforms, attachments, meta, created_by, held_by, assigned_by, review_started_at, to_jsonb(task)->>'covered_from_editor_id' as covered_from, (to_jsonb(task)->>'ad_team_id')::uuid as ad_team_id from task where id = $1 and org_id = $2",
+      "select status, recurrence, post_id, editor_id, channel_id, content_format_id, accepted, budget_hours, budget_started_at, budget_used_seconds, on_hold, sid, ad_id, svid, pid, start_date, due_date, revision, task_type, delivery_link, review_link_required, title, description, priority, content_type, platforms, attachments, meta, created_by, held_by, assigned_by, review_started_at, to_jsonb(task)->>'review_stage' as review_stage, to_jsonb(task)->>'covered_from_editor_id' as covered_from, (to_jsonb(task)->>'ad_team_id')::uuid as ad_team_id, to_jsonb(task)->>'ad_persona' as ad_persona, to_jsonb(task)->>'ad_angle' as ad_angle, to_jsonb(task)->>'ad_format' as ad_format from task where id = $1 and org_id = $2",
       [req.params.id, req.orgId],
     )).rows[0];
     if (!prior) return res.status(404).json({ error: "Task not found" });
@@ -1033,6 +1045,8 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
         || (d.meta !== undefined && json(d.meta) !== json(prior.meta ?? {}))
         || (d.postId !== undefined && !same(d.postId, prior.post_id))
         || (d.deliveryLink !== undefined && !same(d.deliveryLink || null, prior.delivery_link))
+        // an Ad's Persona, Angle and Format: filled in by whoever makes it
+        || AD_DETAIL_KEYS.some(([k, col]) => d[k] !== undefined && !same(d[k] || null, prior[col] ?? null))
         || d.startAt !== undefined;
       const assigneeChanged = d.editorId !== undefined && !same(d.editorId, prior.editor_id);
       const claiming = assigneeChanged && !prior.editor_id && !!myEid && d.editorId === myEid;
@@ -1107,6 +1121,9 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
     // reviewLogAction/reviewNote, once set, drive the task_review_log entry
     // written after the main update below.
     let reviewLogAction = null;
+    // the pod review chain: approved at a step before the last, it passes on (stays in
+    // Review); approved at the last, it's done (chainDone: its route, for the Managers' notice)
+    let chainPass = null, chainDone = null;
     let reviewNote = null;
     let selfClosed = false;
     let selfClose = false;
@@ -1141,7 +1158,7 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
           const later = route.next ? ` ${route.next.who.replace(/^a/, "A")} can too once it has waited ${waitWords(route.next.hours)}.` : "";
           return res.status(403).json({
             error: route.kind === "assigner" ? `Only ${route.label}, who assigned this task, can review it.`
-              : route.kind === "type" || route.kind === "leads" ? `Only ${route.label} can review this task now.${later}`
+              : route.kind === "type" || route.kind === "leads" || route.kind === "chain" ? `Only ${route.label} can review this task now.${later}`
               : "Only a Manager can review this task.",
           });
         }
@@ -1178,6 +1195,18 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
           }
           reviewLogAction = "approved";
           reviewNote = (d.reviewNote ?? "").trim() || null;
+          // in the pod review chain: the step this approval is for (the latest the approver
+          // is in — a step up may approve once it has waited), and whether one comes after it
+          if (route.kind === "chain") {
+            const at = chainStepOf(route, req.user.sub) ?? route.idx;
+            if (at + 1 < route.stages.length) {
+              chainPass = { from: route.stages[at], to: route.stages[at + 1] };
+              const said = `${chainWords(route.stages[at].key).replace(/^(the|a) /, "")} approved · passed to ${route.stages[at + 1].label}`;
+              reviewNote = reviewNote ? `${said} — ${reviewNote}` : said;
+            } else {
+              chainDone = route;
+            }
+          }
         }
       } else {
         // Work is started before it's handed in: To Do goes to In progress first
@@ -1249,6 +1278,15 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
           return res.status(400).json({ error: selfClose ? "Add your delivery link before completing it." : "Add your delivery link before submitting for review." });
         }
       }
+      // An ad is handed in (to Review, or completed without one) with its Persona,
+      // Angle and Format picked; approving one already in Review isn't held up.
+      if ((d.taskType ?? prior.task_type) === "ad" && prior.status !== "review" && (d.status === "review" || d.status === "done") && (await adDetailsReady())) {
+        const missing = AD_DETAIL_KEYS.filter(([k, col]) => !(d[k] !== undefined ? d[k] : prior[col])).map(([, , , w]) => w);
+        if (missing.length) {
+          const words = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`;
+          return res.status(400).json({ error: `Pick its ${words} before ${d.status === "review" ? "submitting for review" : "completing it"}.`, code: "ad_details" });
+        }
+      }
       // Handing work in (to Review, or closing it yourself) needs every checklist
       // item ticked: its type's steps and any added by hand (../type-checklist.js).
       if (prior.status === "in_progress" && (d.status === "review" || selfClosed)) {
@@ -1293,18 +1331,38 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
           reviewNote = `No review needed: ${why}.`;
         }
       }
+      // the pod review chain (Settings › Tasks & time): a pod member's Social or Ads work
+      // starts at its first step — the Pod lead, else the next one there is
+      if (d.status === "review" && prior.status !== "review" && (await reviewStageReady())) {
+        const stages = chainStages({
+          ...prior,
+          editor_id: d.editorId !== undefined ? d.editorId : prior.editor_id,
+          content_format_id: d.contentFormatId !== undefined ? d.contentFormatId : prior.content_format_id,
+        }, await reviewContext(req.orgId));
+        push("review_stage", stages ? stages[0].key : null);
+      }
       // Time waiting for a reviewer never counts against the assignee: note
       // when it went into Review, and when it leaves (approved, sent back or
       // moved by an admin) add that wait to the total the score subtracts.
-      if (d.status === "review") {
-        sets.push("review_started_at = now()");
-      } else if (prior.status === "review") {
+      if (chainPass) {
+        // passed on in the pod review chain: it stays in Review, at the next step, whose
+        // wait starts now; the wait so far still comes off the assignee's lateness
         sets.push("review_wait_seconds = review_wait_seconds + greatest(0, extract(epoch from now() - coalesce(review_started_at, now())))");
-        sets.push("review_started_at = null");
+        sets.push("review_started_at = now()");
+        push("review_stage", chainPass.to.key);
+        d.status = "review";
+      } else {
+        if (d.status === "review") {
+          sets.push("review_started_at = now()");
+        } else if (prior.status === "review") {
+          sets.push("review_wait_seconds = review_wait_seconds + greatest(0, extract(epoch from now() - coalesce(review_started_at, now())))");
+          sets.push("review_started_at = null");
+          if (prior.review_stage) push("review_stage", null);
+        }
+        push("status", d.status);
+        // Stamp/clear completion time as status moves in/out of "done".
+        sets.push(`completed_at = case when $${params.length} = 'done' then coalesce(completed_at, now()) else null end`);
       }
-      push("status", d.status);
-      // Stamp/clear completion time as status moves in/out of "done".
-      sets.push(`completed_at = case when $${params.length} = 'done' then coalesce(completed_at, now()) else null end`);
     }
 
     // Hold / Resume — parks an in-progress task (it stays In Progress, just
@@ -1387,7 +1445,6 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
       push("task_type", "content");
     }
 
-    let aidSet = false;
     if (d.taskType !== undefined && d.postId === undefined) {
       // Auto-created tasks are always "content" and that's not user-editable.
       // (Linking a post above already forces task_type — skip this branch then.)
@@ -1404,28 +1461,30 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
         // Ads: the team being set in this same PATCH, else the task's own
         const effTeam = d.adTeamId !== undefined ? (d.adTeamId ?? null) : prior.ad_team_id ?? null;
         if (d.taskType === "ad" ? !effChannel && !effTeam : !effChannel) {
-          return res.status(400).json({ error: d.taskType === "ad" ? "Pick the team this ad is for first — Ads are numbered per team."
+          return res.status(400).json({ error: d.taskType === "ad" ? "Pick the ad brand this ad is for first."
             : "Pick a Brand first — Social, Service and Project tasks are numbered per brand." });
         }
         if (d.taskType === "social" && !prior.sid) push("sid", await nextBrandTaskRef(effChannel, "sid"));
-        if (d.taskType === "ad" && d.adTeamId && !(await activeTeam(d.adTeamId, req.orgId))) return res.status(400).json({ error: "Pick the team this ad is for." });
-        if (d.taskType === "ad" && !prior.ad_id) { push("ad_id", await nextFreeAid(effTeam, effChannel)); aidSet = true; }
+        if (d.taskType === "ad" && d.adTeamId && !(await activeTeam(d.adTeamId, req.orgId))) return res.status(400).json({ error: "Pick the ad brand this ad is for." });
+        if (d.taskType === "ad" && !prior.ad_id) push("ad_id", await nextAdid(req.orgId));
         if (d.taskType === "service" && !prior.svid) push("svid", await nextBrandTaskRef(effChannel, "svid"));
         if (d.taskType === "project" && !prior.pid) push("pid", await nextBrandTaskRef(effChannel, "pid"));
       }
     }
     if (d.contentFormatId !== undefined) push("content_format_id", d.contentFormatId ?? null);
-    // The team an ad is for. AIDs count within a team, so a new team numbers it
-    // afresh (with no team, its brand does), and its recorded ad numbers go with it.
+    // an Ad's Persona, Angle and Format (checked against the lists above)
+    if (await adDetailsReady()) for (const [k, col] of AD_DETAIL_KEYS) if (d[k] !== undefined) push(col, d[k] || null);
+    // The team an ad is for. Its ADID stays (one number across every team); its
+    // recorded ad numbers go with it.
     let adsMoveTo = null;
     if (d.adTeamId !== undefined && (d.adTeamId ?? null) !== (prior.ad_team_id ?? null) && (await adTeamsReady())) {
       if (d.adTeamId && !(await activeTeam(d.adTeamId, req.orgId))) {
-        return res.status(400).json({ error: "Pick the team this ad is for." });
+        return res.status(400).json({ error: "Pick the ad brand this ad is for." });
       }
       const isAd = (d.taskType ?? prior.task_type) === "ad";
       const effChannel = d.channelId !== undefined ? (d.channelId ?? null) : prior.channel_id;
       if (isAd && !d.adTeamId && !effChannel) {
-        return res.status(400).json({ error: "Pick the team this ad is for — Ads are numbered per team." });
+        return res.status(400).json({ error: "Pick the ad brand this ad is for." });
       }
       push("ad_team_id", d.adTeamId ?? null);
       if (isAd) {
@@ -1442,7 +1501,6 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
           }
           adsMoveTo = { team: d.adTeamId ?? null, channel: effChannel };
         }
-        if (!aidSet) push("ad_id", await nextFreeAid(d.adTeamId ?? null, effChannel));
       }
     }
     if (d.reviewLinkRequired !== undefined && (d.reviewLinkRequired ?? null) !== (prior.review_link_required ?? null)) {
@@ -1528,8 +1586,8 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
       const perJob = d.budgetHours != null || (sameWork && prior.budget_hours != null) ? null
         : await resolveBudgetHours(req.orgId, effectiveEditorId, effectiveFormatId);
       const budgetHours = d.budgetHours != null ? d.budgetHours
-        : sameWork && prior.budget_hours != null ? Math.round((Number(prior.budget_hours) / priorJobs) * jobsNext * 100) / 100
-        : perJob != null ? Math.round(Number(perJob) * jobsNext * 100) / 100 : null;
+        : sameWork && prior.budget_hours != null ? Math.round((Number(prior.budget_hours) / priorJobs) * jobsNext * 10000) / 10000
+        : perJob != null ? Math.round(Number(perJob) * jobsNext * 10000) / 10000 : null;
       push("budget_hours", budgetHours);
       // A task that hasn't been started (still To Do) keeps its clock stopped.
       const runs = budgetHours !== null && accepted && (prior.status !== "todo" || budgetStartSet);
@@ -1546,10 +1604,10 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
     // Should take changed on its own: the budget changes, the clock doesn't
     if (d.budgetHours !== undefined && d.contentFormatId === undefined && d.editorId === undefined && prior.task_type !== "admin") {
       const perJob = d.budgetHours ?? await resolveBudgetHours(req.orgId, prior.editor_id, prior.content_format_id);
-      push("budget_hours", d.budgetHours ?? (perJob != null ? Math.round(Number(perJob) * jobsNext * 100) / 100 : null));
+      push("budget_hours", d.budgetHours ?? (perJob != null ? Math.round(Number(perJob) * jobsNext * 10000) / 10000 : null));
     } else if (countNext !== undefined && d.contentFormatId === undefined && d.editorId === undefined && prior.budget_hours != null) {
       // how many changed on its own: its time grows or shrinks with it
-      push("budget_hours", Math.round((Number(prior.budget_hours) / priorJobs) * jobsNext * 100) / 100);
+      push("budget_hours", Math.round((Number(prior.budget_hours) / priorJobs) * jobsNext * 10000) / 10000);
     }
     // The points a completed task earns: its type's points the moment it's
     // approved, kept from then on, so changing a type's points never rewrites
@@ -1578,14 +1636,17 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
     // answering the same review at once — the second is told, not counted twice
     // (no second next repeat, no "approved" over a send-back).
     const moving = d.status !== undefined && d.status !== prior.status;
-    if (moving) params.push(prior.status);
+    let guard = "";
+    if (moving) { params.push(prior.status); guard += ` and status = $${params.length}`; }
+    // passed on in the pod review chain: only from the step it was read at (two at one step: one passes it)
+    if (chainPass) { params.push(prior.review_stage); guard += ` and status = 'review' and review_stage = $${params.length}`; }
     // Two people picking up the same job at once: the first one gets it.
     const { rows } = await pool.query(
-      `update task set ${sets.join(", ")} where id = $1 and org_id = $2${moving ? ` and status = $${params.length}` : ""}${pickedUp ? " and editor_id is null" : ""} returning id`,
+      `update task set ${sets.join(", ")} where id = $1 and org_id = $2${guard}${pickedUp ? " and editor_id is null" : ""} returning id`,
       params,
     );
     if (!rows.length && pickedUp) return res.status(409).json({ error: "Someone else just picked this up. It's theirs now." });
-    if (!rows.length && moving) return res.status(409).json({ error: "Someone else just changed this task. Reload it and try again." });
+    if (!rows.length && (moving || chainPass)) return res.status(409).json({ error: "Someone else just changed this task. Reload it and try again." });
     if (!rows.length) return res.status(404).json({ error: "Task not found" });
     // A new type before the work is handed in: its checklist comes with it, in
     // place of the old type's (items added by hand stay).
@@ -1627,6 +1688,8 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
     // ...and approved Ad work into Ad uploads (../ad-uploads.js), the same way
     if (prior.status !== "done" && finalStatus === "done") await enterUploads(req.params.id);
     if (prior.status === "done" && finalStatus !== "done") await leaveUploads(req.params.id);
+    // ...and onto the Ads tracker with the next AD number (../ad-tracker.js); reopened, it keeps its row
+    if (prior.status !== "done" && finalStatus === "done") await addTaskEntry(req.params.id);
 
     const { rows: full } = await pool.query(`${await taskSelect()} where t.id = $1`, [req.params.id]);
     // Log the moment a task is marked complete.
@@ -1646,7 +1709,10 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
       await logActivity({
         orgId: req.orgId, actorId: req.user.sub, verb: "schedule_ready", entityType: "task", entityId: full[0].id, channelId: full[0].channel_id,
         summary: `${full[0].sid ?? full[0].tid} “${full[0].title}” is approved and ready to schedule`,
-        meta: { notifyEditorIds: await schedulerIds(req.orgId) },
+        // only the schedulers it's for: its channel's, of its type (../scheduling.js schedulersFor);
+        // none of this month's schedulers covers it: the leads (Team Lead and up), so it isn't left unseen
+        meta: { notifyEditorIds: await schedulersFor(req.orgId, full[0]).then(async (ids) => (ids.length || !(await schedulerIds(req.orgId)).length ? ids
+          : [...(await editorRanks(req.orgId))].filter(([, rank]) => rank <= 2).map(([id]) => id))) },
       });
     }
     // Picked up from the Job bucket: whoever put it there is told who took it.
@@ -1694,6 +1760,26 @@ tasksRouter.patch("/tasks/:id", requireEditor, requireActiveEod, async (req, res
         meta: { notifyUserIds: route.reviewers },
       });
     }
+    if (chainPass) {
+      await logActivity({
+        orgId: req.orgId, actorId: req.user.sub, verb: "review_requested",
+        entityType: "task", entityId: full[0].id, channelId: full[0].channel_id,
+        summary: `Approved “${full[0].title}” as ${chainWords(chainPass.from.key).replace(/^a /, "the ")}: it's with ${chainPass.to.label} now`,
+        meta: { notifyUserIds: chainPass.to.ids, step: `chain:${chainPass.to.key}` },
+      });
+    }
+    if (chainDone && finalStatus === "done") {
+      const ctx = await reviewContext(req.orgId);
+      if (ctx.podReview.manager === "notify") {
+        const by = chainDone.stages.map((st) => st.label).join(", then ");
+        await logActivity({
+          orgId: req.orgId, actorId: req.user.sub, verb: "review_finished",
+          entityType: "task", entityId: full[0].id, channelId: full[0].channel_id,
+          summary: `“${full[0].title}” by ${full[0].editor_name ?? "a team member"} is finished — approved by ${by}`,
+          meta: { notifyUserIds: chainManagers(prior, ctx) },
+        });
+      }
+    }
     if (reviewLogAction === "sent_back") {
       await logActivity({
         orgId: req.orgId, actorId: req.user.sub, verb: "sent_back",
@@ -1735,7 +1821,7 @@ const UseSchema = z.object({
   decision: z.enum(["reel", "ad", "both", "none"]),
   taskIds: z.array(z.string().uuid()).max(2).default([]),
 });
-const REF_OF = "coalesce(t.sid, regexp_replace(t.ad_id, '^AdID', 'AID', 'i'), t.svid, t.pid, t.tid)";
+const REF_OF = "coalesce(t.sid, t.ad_id, t.svid, t.pid, t.tid)";
 tasksRouter.post("/tasks/:id/use", requireEditor, async (req, res, next) => {
   const parsed = UseSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Say what it becomes: a Reel, an Ad, both, or not used." });
@@ -1902,11 +1988,11 @@ async function spawnNextOccurrence(taskId, recurrence) {
     // Fresh occurrence gets its own budget snapshot, resolved against
     // whatever rules apply right now (not copied from the completed one) —
     // and its own TID, being a distinct row (a recurring Social/Ad task also
-    // gets a fresh SID/AdID, same as any other task of that type).
+    // gets a fresh SID/ADID, same as any other task of that type).
     const budgetHours = await resolveBudgetHours(t.org_id, t.editor_id, t.content_format_id);
     const tid = await nextTaskRef(t.org_id, "tid");
     const sid = t.task_type === "social" && t.channel_id ? await nextBrandTaskRef(t.channel_id, "sid") : null;
-    const adId = t.task_type !== "ad" ? null : t.ad_team_id || t.channel_id ? await nextFreeAid(t.ad_team_id, t.channel_id) : null;
+    const adId = t.task_type !== "ad" ? null : await nextAdid(t.org_id);
     const svid = t.task_type === "service" && t.channel_id ? await nextBrandTaskRef(t.channel_id, "svid") : null;
     const { rows } = await pool.query(
       `insert into task (org_id, editor_id, channel_id, title, description, priority, due_date, recurrence, status, task_type, content_format_id, budget_hours, budget_started_at, tid, sid, ad_id, svid, review_link_required, accepted, created_by, assigned_by)

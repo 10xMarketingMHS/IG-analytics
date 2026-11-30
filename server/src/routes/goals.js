@@ -7,13 +7,14 @@ import { requirePermission } from "../permissions.js";
 import { callerAccess } from "../page-access.js";
 import { callerEditorId, canAssignTasks, resolveBudgetHours } from "./tasks.js";
 import { hasColumn } from "../schema-flags.js";
+import { madeKinds } from "../pod-model.js";
 import { capacityFor } from "../work-calendar.js";
 import { monthPenalties, readSettings } from "../attendance.js";
 import { isSuperHere } from "../super-admin.js";
 import { editorRanks, seesEditor, taskViewer } from "../hierarchy.js";
 import { halfOf, loadMonth, scoreLoaded, scoreMonthAll } from "../goal-score.js";
 import { monthFrozen } from "../leave-math.js";
-import { brandNeedByType } from "./brand-goals.js";
+import { brandNeedByType, typesByPlace } from "./brand-goals.js";
 import { headingError, headingTypes, notHeadingSql } from "../type-tree.js";
 import { disciplineByEditor, disciplineShares, raterOf, reviewsReady, rolesSeenBy } from "../discipline.js";
 import { jobCount } from "../job-count.js";
@@ -156,6 +157,34 @@ async function capacityLookup(orgId, month) {
   ]);
   const m = new Map(own.rows.map((r) => [r.editor_id, { ...r, source: "editor" }]));
   return (editorId) => m.get(editorId) ?? orgEff;
+}
+
+// Everyone's planned hours for a month, added up the way Set goals does it
+// (goals-set.tsx calc): only the types tracked in goals (active, counted in goals
+// — a type switched off since keeps its old goal rows, which don't count), jobs ×
+// the type's time today (the person's own, else the org's; a project's days as
+// full work days), else the hours per job the goal was saved with. Pods uses it.
+//   → Map editorId → { hours, kinds: the kinds of work those goals are in }
+export async function plannedByEditor(orgId, month) {
+  const [formats, goals, rules, capOf] = await Promise.all([
+    pool.query("select id, category, duration_days from task_content_format where org_id=$1 and active and coalesce((to_jsonb(task_content_format)->>'counts_in_goal')::boolean, true)", [orgId]),
+    pool.query("select editor_id, content_format_id, jc, jph from editor_goal where org_id=$1 and period_month=$2 and jc > 0", [orgId, month]),
+    pool.query("select content_format_id, editor_id, hours from task_time_rule where org_id=$1", [orgId]),
+    capacityLookup(orgId, month),
+  ]);
+  const fmt = new Map(formats.rows.map((f) => [f.id, f]));
+  const rule = new Map(rules.rows.map((r) => [`${r.content_format_id}:${r.editor_id ?? ""}`, r.hours]));
+  const out = new Map();
+  for (const g of goals.rows) {
+    const f = fmt.get(g.content_format_id);
+    if (!f) continue;
+    const budget = isProject(f) ? projectHours(f, capOf(g.editor_id).hours_per_day) : rule.get(`${f.id}:${g.editor_id}`) ?? rule.get(`${f.id}:`) ?? null;
+    const o = out.get(g.editor_id) ?? { hours: 0, kinds: new Set() };
+    o.hours += Number(g.jc) * (budget != null ? Number(budget) : Number(g.jph));
+    if (f.category) o.kinds.add(f.category);
+    out.set(g.editor_id, o);
+  }
+  return new Map([...out].map(([id, o]) => [id, { hours: o.hours, kinds: [...o.kinds] }]));
 }
 
 async function scopedEditorId(req, requestedEditorId) {
@@ -338,7 +367,65 @@ goalsRouter.get("/goals/set-all", requirePermission("edit_goals"), async (req, r
     const [superHere, viewer, ranks] = await Promise.all([isSuperHere(req), taskViewer(req), editorRanks(req.orgId)]);
     const copyFrom = last.rows.map((r) => r.editor_id)
       .filter((id) => superHere || (id !== viewer.editorId && seesEditor(viewer, ranks, id)));
-    res.json({ month, people, brandNeed: await brandNeedByType(req.orgId, month), copyFrom });
+    // each person's pod this month and its kinds of work (Pods): Set goals offers only those
+    // types, and marks red a goal outside them
+    const podOf = (await hasColumn("pod", "work_kinds")) ? Object.fromEntries((await pool.query(
+      `select pm.editor_id, p.id, p.name, p.work_kinds as kinds,
+              array(select case when pc.channel_id is not null then 'c:' || pc.channel_id else 'a:' || pc.ad_team_id end
+                      from pod_channel pc where pc.pod_id = p.id) as places
+         from pod_member pm join pod p on p.id = pm.pod_id
+        where pm.org_id = $1 and pm.month = $2`,
+      [req.orgId, month],
+    )).rows.map((r) => [r.editor_id, { id: r.id, name: r.name, kinds: madeKinds(r.kinds, r.places ?? []) }])) : {};
+    // each person's channels this month and the types those channels ask for in Brand goals:
+    // Set goals offers them only those (the user's rule, 28 Nov 2026), and marks any other
+    // Social, Ads or schedule goal they have red. Their channels: their pod's channels and ad
+    // brands (Pods), and any they own or work on in another pod (a floater). social: what
+    // their channels ask for; ads: what their ad brands ask for — each { names, need, bare }:
+    // need { [typeId]: { n, from: [place names] } }, the most they should be given of it;
+    // bare when none of those places has brand goals yet. podNeed: the same for each pod's own
+    // channels together, so its people can't together be given past it. Someone in no pod, or
+    // a month with no brand goals at all: nothing narrowed.
+    const chanOf = {}, podNeed = {};
+    const asked = (await hasColumn("pod_channel", "crew")) ? await typesByPlace(req.orgId, month) : null;
+    if (asked) {
+      const [{ rows: pcs }, { rows: pms }] = await Promise.all([
+        pool.query(
+          `select pc.pod_id, pc.channel_id, pc.ad_team_id, pc.owner_id, pc.crew, coalesce(w.name, t.name) as name
+             from pod_channel pc left join workspace w on w.id = pc.channel_id left join ad_team t on t.id = pc.ad_team_id
+            where pc.org_id = $1 and pc.month = $2 and pc.pod_id is not null`,
+          [req.orgId, month],
+        ),
+        pool.query("select editor_id, pod_id from pod_member where org_id = $1 and month = $2", [req.orgId, month]),
+      ]);
+      const placeKey = (r) => (r.channel_id ? `c:${r.channel_id}` : `a:${r.ad_team_id}`);
+      const placeName = (r) => (r.ad_team_id && !/\bads$/i.test(String(r.name).trim()) ? `${r.name} (Ads)` : r.name);
+      const placesOf = {}; // editorId → Map(place → its name)
+      const add = (id, r) => (placesOf[id] ??= new Map()).set(placeKey(r), placeName(r));
+      for (const m of pms) for (const r of pcs) if (r.pod_id === m.pod_id) add(m.editor_id, r);
+      for (const r of pcs) for (const id of new Set([r.owner_id, ...(r.crew ?? [])].filter(Boolean))) add(id, r);
+      // what some places ask for together, type by type: { [typeId]: { n, from } }
+      const needOf = (entries) => {
+        const need = {};
+        for (const [p, name] of entries) {
+          for (const [t, n] of Object.entries(asked.byPlace[p] ?? {})) {
+            const o = (need[t] ??= { n: 0, from: [] });
+            o.n += n;
+            if (!o.from.includes(name)) o.from.push(name);
+          }
+        }
+        return need;
+      };
+      const part = (entries) => ({ names: [...new Set(entries.map(([, n]) => n))], need: needOf(entries), bare: entries.every(([p]) => !asked.byPlace[p]) });
+      for (const [id, m] of Object.entries(placesOf)) {
+        const all = [...m];
+        chanOf[id] = { names: [...new Set(all.map(([, n]) => n))], social: part(all.filter(([p]) => p.startsWith("c:"))), ads: part(all.filter(([p]) => p.startsWith("a:"))) };
+      }
+      const byPod = {};
+      for (const r of pcs) (byPod[r.pod_id] ??= new Map()).set(placeKey(r), placeName(r));
+      for (const [podId, m] of Object.entries(byPod)) podNeed[podId] = needOf([...m]);
+    }
+    res.json({ month, people, brandNeed: await brandNeedByType(req.orgId, month), copyFrom, podOf, chanOf, podNeed, scheduleTypes: asked?.scheduleTypes ?? [] });
   } catch (err) {
     next(err);
   }
@@ -441,10 +528,28 @@ goalsRouter.get("/goals/performance-all", goalView, async (req, res, next) => {
       }
       return people;
     };
+    // work done in types that aren't on the person's own goal card (the tactical
+    // report's "extra, not on own card"): per period, editor → [{ contentFormatId, name, done }]
+    const onCard = new Set(goals.rows.map((g) => `${g.editor_id}:${g.content_format_id}`));
+    const offIds = [...new Set([...actualBy.m.keys()].filter((k) => !onCard.has(k)).map((k) => k.split(":")[1]))];
+    const offNames = new Map(offIds.length ? (await pool.query(
+      "select id, name from task_content_format where org_id = $1 and id = any($2::uuid[])",
+      [req.orgId, offIds],
+    )).rows.map((f) => [f.id, f.name]) : []);
+    const offCard = (per) => {
+      const out = {};
+      for (const [k, done] of actualBy[per]) {
+        if (onCard.has(k) || !(done > 0)) continue;
+        const [editorId, contentFormatId] = k.split(":");
+        (out[editorId] ??= []).push({ contentFormatId, name: offNames.get(contentFormatId) ?? null, done });
+      }
+      return out;
+    };
     res.json({
       month,
       people: cards(month0, "m"),
       periods: { h1: cards(scoreLoaded(loaded, { half: "h1" }), "h1"), h2: cards(scoreLoaded(loaded, { half: "h2" }), "h2") },
+      offCard: { m: offCard("m"), h1: offCard("h1"), h2: offCard("h2") },
     });
   } catch (err) {
     next(err);

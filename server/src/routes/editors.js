@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../db.js";
 import { requireAdmin } from "../resolve-workspace.js";
+import { requirePermission } from "../permissions.js";
 import { logActivity } from "../activity.js";
 import { hasColumn } from "../schema-flags.js";
 import { superState, isSuperUser } from "../super-admin.js";
@@ -29,7 +30,8 @@ const editorColumns = async () =>
   BASE_COLUMNS +
   ((await hasColumn("editor", "employee_code")) ? ", employee_code" : ", null::text as employee_code") +
   ((await hasColumn("editor", "in_task_score")) ? ", in_task_score" : ", null::boolean as in_task_score") +
-  ((await hasColumn("editor", "lead_editor_id")) ? ", lead_editor_id" : ", null::uuid as lead_editor_id");
+  ((await hasColumn("editor", "lead_editor_id")) ? ", lead_editor_id" : ", null::uuid as lead_editor_id") +
+  ((await hasColumn("editor", "work_kinds")) ? ", work_kinds" : ", null::text[] as work_kinds");
 const codeOf = (v) => (v ? v.toUpperCase() : null);
 
 // An admin's or Super Admin's roster record (position, employee code, name,
@@ -163,6 +165,33 @@ editorsRouter.patch("/editors/:id", requireAdmin, async (req, res, next) => {
        where id = $1 and org_id = $2
        returning ${await editorColumns()}`,
       params,
+    );
+    if (!rows.length) return res.status(404).json({ error: "Editor not found" });
+    res.json({ editor: rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Who does which work (Settings › Tasks & time › Who does what): the kinds of
+// work this person does, so Goals › Set goals shows them only those task types.
+// null = every kind (as before). A Tasks & time setting, so the same people
+// change it: admins and the task_settings grant.
+const WORK_KINDS = ["social", "ad", "service", "project"];
+editorsRouter.put("/editors/:id/work-kinds", requirePermission("task_settings"), async (req, res, next) => {
+  const parsed = z.object({ kinds: z.array(z.enum(WORK_KINDS)).max(4).nullable() }).strict().safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Pick the kinds of work." });
+  if (!z.string().uuid().safeParse(req.params.id).success) return res.status(404).json({ error: "Editor not found" });
+  try {
+    if (!(await hasColumn("editor", "work_kinds"))) {
+      return res.status(409).json({ error: "Who does what needs a database update first — ask whoever runs the database to apply 20261124130000_work_kinds." });
+    }
+    // every kind ticked reads as "every kind", so a kind added later is theirs too
+    const kinds = parsed.data.kinds;
+    const value = kinds && WORK_KINDS.every((k) => kinds.includes(k)) ? null : kinds ? WORK_KINDS.filter((k) => kinds.includes(k)) : null;
+    const { rows } = await pool.query(
+      `update editor set work_kinds = $3 where id = $1 and org_id = $2 returning ${await editorColumns()}`,
+      [req.params.id, req.orgId, value],
     );
     if (!rows.length) return res.status(404).json({ error: "Editor not found" });
     res.json({ editor: rows[0] });

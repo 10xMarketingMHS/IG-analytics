@@ -54,7 +54,7 @@ pageAccessRouter.get("/page-access", async (req, res, next) => {
           ...r,
           people: people.filter((p) => rowOf(p.designation, p.admin) === r.key).map((p) => ({ name: p.name, admin: p.admin, super: p.super })),
           saved: !!g, savedAt: g?.savedAt ?? null, savedByName: g ? names.get(g.savedBy) ?? null : null,
-          pages: g ? tidyRow(g.pages) : defaultRow(r.key),
+          pages: g ? tidyRow({ ...defaultRow(r.key), ...(g.pages ?? {}) }) : defaultRow(r.key),
         };
       }),
       me: { super: a.super, row: a.row },

@@ -81,6 +81,62 @@ export async function isScheduler(orgId, editorId) {
   return !!editorId && (await schedulerIds(orgId)).includes(editorId);
 }
 
+// What each scheduler's list holds (the user's rule, 30 Nov 2026): someone in a pod this month
+// schedules only their own channels' work — their pod's Social channels, and any they own or
+// work on in another pod (Pods) — and only the types their Schedule goals count (a Carousel
+// schedule goal: the carousels; Settings › Tasks & time › Scheduling says which type counts
+// as which). Someone in no pod: null, the shared list as before. editorIds → Map(id → scope).
+// A task with no brand yet stays in everyone's (whoever takes it gives it one), and a type that
+// counts as no Schedule job isn't narrowed by type.
+export async function scheduleScopes(orgId, editorIds) {
+  const out = new Map();
+  const ids = [...new Set(editorIds.filter(Boolean))];
+  if (!ids.length || !(await hasColumn("pod_channel", "crew"))) return out;
+  const month = "date_trunc('month', now() at time zone 'Asia/Kolkata')::date";
+  const [{ rows: members }, { rows: places }, { rows: goals }, links] = await Promise.all([
+    pool.query(`select editor_id, pod_id from pod_member where org_id = $1 and month = ${month} and editor_id = any($2::uuid[])`, [orgId, ids]),
+    pool.query(
+      `select pod_id, channel_id, owner_id, crew from pod_channel
+        where org_id = $1 and month = ${month} and pod_id is not null and channel_id is not null`,
+      [orgId],
+    ),
+    pool.query(
+      `select g.editor_id, g.content_format_id from editor_goal g
+        where g.org_id = $1 and g.period_month = ${month} and g.editor_id = any($2::uuid[])
+          and g.content_format_id in (${await scheduleTypesSql()})
+          and (coalesce(g.jc, 0) > 0 or coalesce((to_jsonb(g)->>'points')::numeric, 0) > 0)`,
+      [orgId, ids],
+    ),
+    scheduleLinks(orgId),
+  ]);
+  const targetOf = new Map(links.map((l) => [l.id, l.target]));
+  for (const id of ids) {
+    const pods = new Set(members.filter((m) => m.editor_id === id).map((m) => m.pod_id));
+    const mine = places.filter((p) => pods.has(p.pod_id) || p.owner_id === id || (p.crew ?? []).includes(id));
+    if (!pods.size && !mine.length) continue;
+    out.set(id, {
+      channels: new Set(mine.map((p) => p.channel_id)),
+      goalTypes: new Set(goals.filter((g) => g.editor_id === id).map((g) => g.content_format_id)),
+      targetOf,
+    });
+  }
+  return out;
+}
+export const scheduleScope = async (orgId, editorId) => (editorId ? (await scheduleScopes(orgId, [editorId])).get(editorId) ?? null : null);
+// is this task ({ channel_id, content_format_id }) one for this scope (null: everything)
+export function inScheduleScope(scope, t) {
+  if (!scope) return true;
+  if (t.channel_id && !scope.channels.has(t.channel_id)) return false;
+  const target = scope.targetOf.get(t.content_format_id);
+  return !target || scope.goalTypes.has(target);
+}
+// the schedulers this task is for: this month's, narrowed as above (who's told it's ready)
+export async function schedulersFor(orgId, t) {
+  const ids = await schedulerIds(orgId);
+  const scopes = await scheduleScopes(orgId, ids);
+  return ids.filter((id) => inScheduleScope(scopes.get(id) ?? null, t));
+}
+
 // Each Social type that counts toward a schedule type, and which (Settings ›
 // Tasks & time › Scheduling): types that go to Scheduling and aren't set not to
 // count, each to the type it names, else the Schedule type — as

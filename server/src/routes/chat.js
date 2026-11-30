@@ -117,6 +117,17 @@ function send(userId, event) {
   for (const s of set) s.res.write(frame);
 }
 
+// for other features: something for one person's open tabs (e.g. an admin asking
+// for their tactical review); nothing happens if they have none open
+export function pushToUser(userId, event) {
+  send(userId, event);
+}
+// …or for everyone's open tabs in the workspace (e.g. a tactical review saved:
+// the leads' Review tab shows it without a refresh)
+export function pushToOrg(orgId, event) {
+  sendToOrg(orgId, event);
+}
+
 function onlineIn(orgId) {
   const ids = [];
   for (const [userId, set] of streams) {

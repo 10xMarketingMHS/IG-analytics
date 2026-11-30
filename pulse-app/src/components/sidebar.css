@@ -129,6 +129,10 @@ html[data-theme="dark"] .app>aside.sb2{
 .sb2-break.on{color:var(--sb-warn)}
 .sb2-break-n{font:500 11.5px 'Geist Mono',ui-monospace,monospace;color:var(--sb-text2)}
 .sb2-break-off{margin-left:auto;font-size:11.5px;color:var(--sb-text3)}
+/* Widgets: a small icon at the break row's end (the row keeps its height) */
+.sb2-break .sb2-widgets{width:26px;height:26px;margin:-5px -8px -5px 0}
+.sb2-break .sb2-widgets svg{width:16px;height:16px}
+.sb2-break.solo{justify-content:flex-end}
 .sb2 .userchip{margin:0;padding:10px 10px 14px 14px;gap:6px;border:0;border-top:1px solid var(--sb-line);border-radius:0;background:transparent;overflow:hidden;
   transition:padding var(--sb-t) var(--sb-ease)}
 .sb2 .avatar-ring{flex:none;border-radius:50%}
@@ -151,6 +155,7 @@ html[data-theme="dark"] .app>aside.sb2{
   .app.sb-rail{grid-template-columns:68px minmax(0,1fr)}
   .sb-rail .sb2 .sb2-label,.sb-rail .sb2 .sb2-secbtn,.sb-rail .sb2 .navitem .badge:not(.alert):not(.dot),
   .sb-rail .sb2 .sb2-gear,.sb-rail .sb2 .logout,.sb-rail .sb2-search{opacity:0;pointer-events:none;transition-delay:0s;transition-duration:.12s}
+  .sb-rail .sb2-break .sb2-widgets{display:none}
   /* brand: the logo centres; the collapse button fades in under it */
   .sb-rail .sb2 .brand{padding:14px 12px 46px 19px}
   .sb-rail .sb2 .sb2-railbtn{position:absolute;left:19px;top:52px;animation:sb2-in .22s ease .26s both}

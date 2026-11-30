@@ -17,7 +17,7 @@ import { withReview } from "../review-route.js";
 // Goal % is the month's (the month the dates start in): goals are monthly.
 export const teamTrackerRouter = Router();
 
-const REF = "coalesce(t.sid, regexp_replace(t.ad_id, '^AdID', 'AID', 'i'), t.svid, t.pid, t.tid)";
+const REF = "coalesce(t.sid, t.ad_id, t.svid, t.pid, t.tid)";
 // a timestamp within the dates, by India time; $from and $to are 'YYYY-MM-DD', both days included
 const IN_DAYS = (col, from, to) => `${col} >= (${from}::date)::timestamp at time zone 'Asia/Kolkata'
   and ${col} < (${to}::date + 1)::timestamp at time zone 'Asia/Kolkata'`;
@@ -180,7 +180,8 @@ teamTrackerRouter.get("/team-tracker/:editorId", async (req, res, next) => {
                 (t.assigned_by is not null) as given,
                 ap.name as "approvedBy", coalesce(ap.self, false) as "closedBySelf", ap.at as "approvedAt",
                 (select count(*)::int from task_review_log l where l.task_id = t.id and l.action = 'sent_back') as "sentBacks",
-                (select count(*)::int from activity a where a.entity_id = t.id and a.verb = 'review_requested') as "submissions"
+                (select count(*)::int from activity a where a.entity_id = t.id and a.verb = 'review_requested'
+                   and coalesce(a.meta->>'step', '') not like 'chain:%') as "submissions"
            from task t
            left join task_content_format cf on cf.id = t.content_format_id
            left join workspace w on w.id = t.channel_id

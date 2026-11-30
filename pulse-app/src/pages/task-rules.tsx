@@ -8,8 +8,9 @@ import { useIsSuper, useOrg } from "@/lib/use-org";
 import { useEditors } from "@/lib/use-editors";
 import { positionKey } from "@/lib/home-role";
 import type { ContentFormatDef, TaskTimeRule } from "@/lib/types";
-import { LookOnly, SI, Stepper, Toggle, fmtHours } from "@/pages/settings-ui";
+import { LookOnly, SI, Seg, Stepper, Toggle, fmtHours } from "@/pages/settings-ui";
 import { AdTeamsCard } from "@/pages/ad-teams-card";
+import { WorkKindsCard } from "@/pages/work-kinds-card";
 import { groupTypes, kindsWord, useFolds } from "@/lib/type-groups";
 import { scheduleTypeIds } from "@/lib/schedule-types";
 
@@ -43,16 +44,19 @@ const CATS: { key: Cat; label: string; icon: ReactNode }[] = [
 ];
 // The page's tabs (?t= in the address, Types when none): one job each, so no
 // screen carries every switch at once.
-type Tab = "types" | "rules" | "checklists" | "scheduling" | "review" | "teams";
+type Tab = "types" | "people" | "rules" | "checklists" | "scheduling" | "review" | "teams";
 // the tabs that show the type list, each with its own columns
 type RowTab = "types" | "rules" | "checklists" | "scheduling";
+// the kinds of work folded shut on these lists, per browser
+const KINDS_SHUT = "echo-type-kinds-shut";
 const TABS: { k: Tab; l: string; d: string }[] = [
   { k: "types", l: "Types", d: "Names, sub-types, points and time" },
+  { k: "people", l: "Who does what", d: "The kinds of work each person does: Set goals shows them only those types" },
   { k: "rules", l: "Rules", d: "Goal, link, next step, self close and metric, for each type" },
   { k: "checklists", l: "Checklists", d: "The steps every task of a type starts with" },
   { k: "scheduling", l: "Scheduling", d: "What counts as a Schedule job" },
   { k: "review", l: "Review", d: "Who else reviews work that waits" },
-  { k: "teams", l: "Teams & breaks", d: "Ads teams and breaks" },
+  { k: "teams", l: "Ad brands & breaks", d: "The ad brands, and breaks" },
 ];
 // Matches the server's daily break cap (routes/breaks.js).
 const BREAK_MINUTES = 75;
@@ -91,6 +95,16 @@ export function TaskRulesSection() {
   const [making, setMaking] = useState(false);
   // main types showing their sub-types
   const folds = useFolds();
+  // kinds of work folded shut (Social, Ads…), remembered in this browser
+  const [shutKinds, setShutKinds] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(KINDS_SHUT) ?? "[]")); } catch { return new Set(); }
+  });
+  const toggleKind = (k: string) => setShutKinds((s) => {
+    const n = new Set(s);
+    if (n.has(k)) n.delete(k); else n.add(k);
+    try { localStorage.setItem(KINDS_SHUT, JSON.stringify([...n])); } catch { /* just not remembered */ }
+    return n;
+  });
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.find((t) => t.k === params.get("t"))?.k ?? "types";
   const pickTab = (k: Tab) => setParams((p) => {
@@ -309,10 +323,15 @@ export function TaskRulesSection() {
       ) : CATS.filter((c) => tab !== "scheduling" || c.key === "social").map((c) => {
           const rows = formats.filter((f) => f.category === c.key);
           if (!rows.length) return null;
+          const shut = shutKinds.has(c.key);
           return (
             <Fragment key={c.key}>
-              <div className="st-ttgroup">{c.icon}{c.label}<span className="st-count">{rows.length}</span></div>
-              {groupTypes(rows, (f) => f.id, parentOf).flatMap((g) => [g.main, ...(folds.isOpen(g.main.id) ? g.subs : [])].map((f) => (
+              <button type="button" className={"st-ttgroup" + (shut ? " shut" : "")} aria-expanded={!shut} onClick={() => toggleKind(c.key)}
+                title={shut ? `Show the ${c.label} types` : `Fold the ${c.label} types away`}>
+                {c.icon}{c.label}<span className="st-count">{rows.length}</span>
+                <i className="st-ttfold" aria-hidden="true">{shut ? "▸" : "▾"}</i>
+              </button>
+              {!shut && groupTypes(rows, (f) => f.id, parentOf).flatMap((g) => [g.main, ...(folds.isOpen(g.main.id) ? g.subs : [])].map((f) => (
                 <TypeRow
                   key={f.id}
                   tab={tab}
@@ -515,7 +534,14 @@ export function TaskRulesSection() {
         </>
       )}
 
-      {tab === "review" && <ReviewHandoffCard />}
+      {tab === "people" && <WorkKindsCard />}
+
+      {tab === "review" && (
+        <>
+          <PodReviewCard />
+          <ReviewHandoffCard />
+        </>
+      )}
 
       {tab === "teams" && (
         <>
@@ -543,11 +569,14 @@ export function TaskRulesSection() {
 // Schedule tasks count, such as a daily social-desk task; the posts stay
 // listed on Scheduling either way.
 // The time each schedule job plans in goals (a schedule type's time, Scheduling
-// tab): with each post a job, a few minutes, in 5-minute steps up to an hour.
+// tab): with each post a job, a few minutes — 1-minute steps up to 15 minutes, then
+// 5-minute steps up to an hour, then 15. Kept to four decimals of an hour, so a minute
+// is a minute (20261128120000_minute_times).
 const minuteStep = (h: number | null, dir: 1 | -1) => {
   const m = h == null ? 0 : Math.round(h * 60);
-  const next = dir > 0 ? m + (m < 60 ? 5 : 15) : m - (m <= 60 ? 5 : 15);
-  return next <= 0 ? null : Math.min(999, Math.round((next / 60) * 100) / 100);
+  const step = dir > 0 ? (m < 15 ? 1 : m < 60 ? 5 : 15) : (m <= 15 ? 1 : m <= 60 ? 5 : 15);
+  const next = m + dir * step;
+  return next <= 0 ? null : Math.min(999, Math.round((next / 60) * 10000) / 10000);
 };
 // One schedule type (Scheduling tab): its points, who has its goal, and the time
 // each job plans in goals — the same time as on Types.
@@ -733,6 +762,80 @@ function ReviewHandoffCard() {
           <small>A task someone gave: the person who gave it, only. A Team Lead's own work of other types: Managers and Asst. Managers straight away.</small>
         </span>
       </div>
+    </section>
+  );
+}
+
+// The pod review chain (server/src/review-route.js; the user's ask, 30 Nov 2026): with it on,
+// a pod member's Social or Ads task is reviewed in turn — their pod's lead, then their Team
+// Lead, then a Manager (who approves, or is only told it's finished) — and counts at the last
+// approval. A step left waiting lets the next one up approve it too, after the wait picked.
+// Service and Project work, and anyone not in a pod, are reviewed as before (Review hand-offs).
+type PodReview = { on: boolean; pod: boolean; lead: boolean; manager: "approve" | "notify" | "off"; passHours: number | null };
+function PodReviewCard() {
+  const { org, refetch } = useOrg();
+  const saved: PodReview = { on: false, pod: true, lead: true, manager: "notify", passHours: 24, ...org?.podReview };
+  const [busy, setBusy] = useState(false);
+  async function save(patch: Partial<PodReview>, ok: string) {
+    setBusy(true);
+    try {
+      await api("/org", { method: "PATCH", body: JSON.stringify({ podReview: { ...saved, ...patch } }) });
+      await refetch();
+      toast.success(ok);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't save that.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const off = busy || !org;
+  // the way it goes, in words
+  const steps = [saved.pod && "the Pod lead", saved.lead && "their Team Lead", saved.manager === "approve" && "a Manager"].filter(Boolean) as string[];
+  const flow = steps.length
+    ? `Handed in → ${steps.join(" → ")}. It counts when ${steps[steps.length - 1]} approves${saved.manager === "notify" ? ", and the Managers are told it's finished" : ""}.`
+    : "No step is on, so these tasks are reviewed as before.";
+  return (
+    <section className="st-card">
+      <div className="st-cardhead">
+        <b>Pod review chain</b>
+        <span>A pod member's Social and Ads work is reviewed in turn instead of by one reviewer, and counts for goals and scores only at the last approval. Service and Project work is reviewed as before.</span>
+      </div>
+      <div className="st-row">
+        <span className="st-label"><b>Use the chain</b><small>{saved.on ? "On: pod members' Social and Ads work goes through the steps below." : "Off: every task goes to one reviewer, as in Review hand-offs below."}</small></span>
+        <Toggle on={saved.on} disabled={off} label="Use the pod review chain"
+          onChange={(v) => save({ on: v }, v ? "Pod members' Social and Ads work now goes through the chain." : "The pod review chain is off: tasks go to one reviewer again.")} />
+      </div>
+      {saved.on && (
+        <>
+          <div className="st-row">
+            <span className="st-label"><b>1 · Pod lead</b><small>Their pod's lead (Pods). Skipped for the Pod lead's own work.</small></span>
+            <Toggle on={saved.pod} disabled={off} label="The Pod lead reviews first"
+              onChange={(v) => save({ pod: v }, v ? "The Pod lead reviews first." : "The Pod lead step is off.")} />
+          </div>
+          <div className="st-row">
+            <span className="st-label"><b>2 · Team Lead</b><small>The Team Lead they report to (Team › Roster), else any Team Lead. Skipped for a Team Lead's own work.</small></span>
+            <Toggle on={saved.lead} disabled={off} label="The Team Lead reviews next"
+              onChange={(v) => save({ lead: v }, v ? "The Team Lead reviews after the Pod lead." : "The Team Lead step is off.")} />
+          </div>
+          <div className="st-row">
+            <span className="st-label"><b>3 · Manager</b><small>Approves: a Manager approves last. Is told: once it's approved, the Managers get a bell notice that it's finished.</small></span>
+            <Seg label="What the Manager does" value={saved.manager}
+              options={[["approve", "Approves"], ["notify", "Is told"], ["off", "Off"]]}
+              onChange={(v) => { if (!off) save({ manager: v }, v === "approve" ? "A Manager approves last." : v === "notify" ? "The Managers are told when it's finished." : "The Managers aren't part of the chain."); }} />
+          </div>
+          <div className="st-row">
+            <span className="st-label"><b>Pass up after</b><small>A step left waiting this long: the next one up can approve it too, with a bell notice, so work never gets stuck.</small></span>
+            <select className="st-in st-handoff" value={saved.passHours ?? ""} disabled={off} aria-label="When a waiting step passes up"
+              onChange={(e) => { const h = e.target.value === "" ? null : Number(e.target.value); save({ passHours: h }, h ? `A step waiting ${dayWords(h)} passes up.` : "Each step waits for its own reviewer."); }}>
+              {HANDOFF.map((h) => <option key={h} value={h}>After {dayWords(h)}</option>)}
+              <option value="">Never</option>
+            </select>
+          </div>
+          <div className="st-row sunk">
+            <span className="st-label"><b>How it goes now</b><small>{flow}</small></span>
+          </div>
+        </>
+      )}
     </section>
   );
 }

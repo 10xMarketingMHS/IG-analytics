@@ -62,11 +62,15 @@ export const PAGES = [
   { key: "scheduling", group: "Social", label: "Scheduling", see: true, change: true, does: "date, link, assign", def: { see: LEADS, change: LEADS } },
   { key: "posts", group: "Social", label: "Library", see: true, change: true, does: "add and edit posts", def: { see: ALL, change: WORKERS } },
   { key: "adsPipeline", group: "Ads", label: "Pipeline", see: true, change: false, def: { see: ALL } },
-  { key: "uploads", group: "Ads", label: "Uploads", see: true, change: true, does: "record ad numbers", def: { see: LEADS, change: LEADS } },
+  // Ads › Tracker (was Uploads; the key stays so saved rows keep their ticks): everyone looks, the leads fill it in
+  { key: "uploads", group: "Ads", label: "Tracker", see: true, change: true, does: "number and fill in ads", def: { see: ALL, change: LEADS } },
   { key: "adsPerformance", group: "Ads", label: "Performance", see: true, change: true, does: "fill in results", def: { see: ALL, change: LEADS } },
   { key: "goals", group: "Manage", label: "Goals", see: true, change: true, does: "set people's goals", def: { see: ALL, change: NONE } },
+  // Pods (routes/pods.js): everyone looks; only the Admins and the Super Admin change them, so no Change tick
+  { key: "pods", group: "Manage", label: "Pods", see: true, change: false, def: { see: ALL } },
   { key: "addPost", group: "Manage", label: "Add Post", see: true, change: false, def: { see: NONE } },
   { key: "knowledge", group: "Manage", label: "Knowledge Hub", see: true, change: true, does: "add and edit pages", def: { see: ALL, change: LEADS } },
+  // (Ideas & Strategy isn't here: it's the Admins' and the Super Admin's alone, routes/strategy.js)
   { key: "setGeneral", group: "Settings", label: "General", see: "on", change: true, does: "the workspace", def: { change: NONE } },
   { key: "setChannels", group: "Settings", label: "Channels", see: true, change: true, does: "brands, accounts", def: { see: NONE, change: NONE } },
   { key: "setContent", group: "Settings", label: "Content", see: true, change: true, does: "the content lists", def: { see: ALL, change: NONE } },
@@ -130,7 +134,8 @@ export async function callerAccess(req) {
   const saved = grid[row];
   req.pageAccess = {
     super: isSuper, admin, row, rank: ROW.get(row).rank,
-    saved: !!saved, pages: isSuper ? fullRow() : saved ? tidyRow(saved.pages) : null,
+    // a page added after the row was saved isn't in it yet: it follows its default for the row
+    saved: !!saved, pages: isSuper ? fullRow() : saved ? tidyRow({ ...defaultRow(row), ...(saved.pages ?? {}) }) : null,
   };
   return req.pageAccess;
 }

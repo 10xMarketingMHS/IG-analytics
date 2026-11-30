@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, API_BASE, getActiveWorkspaceId, ApiError } from "@/lib/api";
@@ -21,6 +21,8 @@ import { OrgGoals } from "@/pages/goals-org";
 import { SetGoals } from "@/pages/goals-set";
 import { BrandGoals } from "@/pages/goals-brand";
 import { LeadGoals } from "@/pages/goals-lead";
+import { PodGoals } from "@/pages/goals-pod";
+import { TacButton, TacEditor, TacNudge, TacStrip, useTactical, type Tactical } from "@/pages/goals-tactical";
 import "./goals.css";
 
 // Goals (Pulse Redesign v5): Team goals — each person's monthly goals by
@@ -30,7 +32,7 @@ import "./goals.css";
 // the month, checked against their hours; and Discipline — the five ratings
 // that make up 20% of each person's score.
 
-type Tab = "team" | "org" | "brand" | "lead" | "set" | "disc";
+type Tab = "team" | "org" | "brand" | "pod" | "lead" | "set" | "disc";
 const sv = (d: ReactNode, size = 16) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
 );
@@ -41,6 +43,7 @@ const IC = {
   tune: sv(<><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>),
   brand: sv(<><path d="M3 9 5 4h14l2 5" /><path d="M4 9v11h16V9" /><path d="M3 9h18" /><path d="M9 20v-6h6v6" /></>),
   lead: sv(<><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /><path d="m17 3 1.5 1.5L21 2" /></>),
+  pod: sv(<><rect x="3.5" y="3.5" width="7" height="7" rx="2" /><rect x="13.5" y="3.5" width="7" height="7" rx="2" /><rect x="3.5" y="13.5" width="7" height="7" rx="2" /><circle cx="17" cy="17" r="3.5" /></>),
   download: sv(<><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>, 15),
   group: sv(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /></>, 14),
   edit: sv(<><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></>, 14),
@@ -59,8 +62,10 @@ function Face({ editor, size = "md" }: { editor: Pick<Editor, "name" | "image_ur
 }
 
 export function GoalsPage() {
-  const { isAdmin, hasPermission } = useWorkspaces();
+  const { isAdmin, hasPermission, pageRule } = useWorkspaces();
   const [params, setParams] = useSearchParams();
+  // Pod goals: whoever sets the goals (every pod), and whoever sees Pods (their own pod)
+  const seesPods = hasPermission("edit_goals") || pageRule("pods", "see", true);
   // Set goals is for whoever sets them; everyone else has My goals.
   const canSet = hasPermission("edit_goals");
   // Lead goals: whoever sets the goals, and the Team Leads themselves (their own)
@@ -74,10 +79,19 @@ export function GoalsPage() {
   // Everyone but admins and the goal grants sees only their own goals.
   const selfOnly = !isAdmin && !hasPermission("edit_goals") && !hasPermission("discipline");
   const raw = params.get("tab");
-  const tab: Tab = raw === "org" ? "org" : raw === "brand" && canSet ? "brand" : raw === "lead" && seesLead ? "lead" : raw === "set" && canSet ? "set" : raw === "disc" && canDisc ? "disc" : "team";
+  const tab: Tab = raw === "org" ? "org" : raw === "brand" && canSet ? "brand" : raw === "pod" && seesPods ? "pod" : raw === "lead" && seesLead ? "lead" : raw === "set" && canSet ? "set" : raw === "disc" && canDisc ? "disc" : "team";
   const setTab = (t: Tab) => setParams(t === "team" ? {} : { tab: t }, { replace: true });
   const thisMonth = ymd(new Date()).slice(0, 7);
-  const [month, setMonth] = useState(thisMonth);
+  // opened on a review (?review=2026-11-h1, from the Task Board's tactical review card): that month and review, your own card
+  const reviewParam = params.get("review");
+  const askedReview = /^(\d{4}-\d{2})-(h1|h2)$/.exec(reviewParam ?? "");
+  const [month, setMonth] = useState(askedReview?.[1] ?? thisMonth);
+  // a new ?review= while the page is open (an admin's ask opens it): its month, straight away
+  const [seenReview, setSeenReview] = useState(reviewParam);
+  if (reviewParam !== seenReview) {
+    setSeenReview(reviewParam);
+    if (askedReview) setMonth(askedReview[1]);
+  }
   const { data: monthsData } = useResource<{ months: string[] }>("/goals/months");
   const months = useMemo(() => [...new Set([thisMonth, ...(monthsData?.months ?? [])])].sort().reverse(), [monthsData, thisMonth]);
 
@@ -85,6 +99,7 @@ export function GoalsPage() {
     { k: "team", l: selfOnly ? "My goals" : "Team goals", icon: IC.team, show: true },
     { k: "org", l: "Org goals", icon: IC.flag, show: isAdmin },
     { k: "brand", l: "Brand goals", icon: IC.brand, admin: true, show: canSet },
+    { k: "pod", l: "Pod goals", icon: IC.pod, show: seesPods },
     { k: "lead", l: "Lead goals", icon: IC.lead, admin: !isTeamLead, show: seesLead },
     { k: "set", l: "Set goals", icon: IC.tune, admin: true, show: canSet },
     { k: "disc", l: "Discipline", icon: IC.verified, admin: true, show: canDisc },
@@ -104,9 +119,11 @@ export function GoalsPage() {
           </select>
         )}
       </div>
-      {tab === "team" && <TeamGoals month={month} isCurrent={month === thisMonth} focusId={params.get("editor")} selfOnly={selfOnly} />}
+      {tab === "team" && <TeamGoals key={`${reviewParam ?? ""}|${params.get("ask") ?? ""}`} month={month} isCurrent={month === thisMonth} focusId={params.get("editor") ?? (askedReview ? user?.editorId ?? null : null)} selfOnly={selfOnly}
+        startPer={askedReview?.[2] as Period | undefined} fillFirst={!!askedReview && params.get("fill") === "1"} />}
       {tab === "org" && <OrgGoals />}
       {tab === "brand" && <BrandGoals />}
+      {tab === "pod" && <PodGoals />}
       {tab === "lead" && <LeadGoals />}
       {tab === "set" && <SetGoals />}
       {tab === "disc" && <Discipline month={month} />}
@@ -195,13 +212,20 @@ function TimeAway({ off, rows, review }: { off?: TimeOff; rows: PerfRow[]; revie
   );
 }
 
-function TeamGoals({ month, isCurrent, focusId, selfOnly }: { month: string; isCurrent: boolean; focusId: string | null; selfOnly: boolean }) {
+function TeamGoals({ month, isCurrent, focusId, selfOnly, startPer, fillFirst = false }: { month: string; isCurrent: boolean; focusId: string | null; selfOnly: boolean; startPer?: Period; fillFirst?: boolean }) {
   const { isAdmin, hasPermission } = useWorkspaces();
   const { user } = useAuth();
   const { editors } = useEditors();
   const navigate = useNavigate();
-  const [per, setPer] = useState<Period>(() => (isCurrent ? currentPeriod() : "m"));
-  useEffect(() => { setPer(isCurrent ? currentPeriod() : "m"); }, [month, isCurrent]);
+  const [per, setPer] = useState<Period>(() => startPer ?? (isCurrent ? currentPeriod() : "m"));
+  // back to the usual period only when the month really changes (not on the first load)
+  const perFor = useRef(`${month}|${isCurrent}`);
+  useEffect(() => {
+    const k = `${month}|${isCurrent}`;
+    if (perFor.current === k) return;
+    perFor.current = k;
+    setPer(isCurrent ? currentPeriod() : "m");
+  }, [month, isCurrent]);
   const [view, setView] = useState<"people" | "types">("people");
   const [selId, setSelId] = useState<string | null>(focusId);
   // each period's rows and time away, by person: the full month and both reviews
@@ -265,6 +289,33 @@ function TeamGoals({ month, isCurrent, focusId, selfOnly }: { month: string; isC
   const TT = tenths(people.reduce((s, p) => s + p.target, 0)), TD = tenths(people.reduce((s, p) => s + p.done, 0));
   const allLines = people.reduce((s, p) => s + p.lines.length, 0), missed = people.reduce((s, p) => s + p.missed, 0);
   const label = periodLabel(month, per);
+  // your own card, on a review that has ended: the tactical review beside each goal not achieved
+  const mineSel = !!sel && !!user?.editorId && sel.editor.id === user.editorId;
+  const tacKey = mineSel && per !== "m" ? `${month}-${per}` : null;
+  const [tacV, setTacV] = useState(0);
+  const { t: tac, saved: tacSaved } = useTactical(tacKey);
+  const { t: tacDue } = useTactical(mineSel ? "" : null, tacV);
+  const [tacOpen, setTacOpen] = useState<string | null>(null);
+  useEffect(() => { setTacOpen(null); }, [tacKey]);
+  // room for the buttons: while it's open, or afterwards to read what was written
+  const tacOn = !!(tac && tac.missedCount && (tac.open || tac.rows.length));
+  const onTacSaved = (mine: Tactical) => { tacSaved(mine); setTacV((v) => v + 1); };
+  const tacToggle = (key: string) => setTacOpen((o) => (o === key ? null : key));
+  // opened to fill it (&fill=1): the first goal not yet written opens, once
+  const filledFirst = useRef(false);
+  useEffect(() => {
+    if (!fillFirst || filledFirst.current || !tac?.open) return;
+    filledFirst.current = true;
+    const owed = new Set(tac.missed.filter((m) => !tac.rows.some((r) => r.key === m.key)).map((m) => m.key));
+    const first = [...(sel?.lines ?? [])].sort((a, z) => a.done / a.target - z.done / z.target).find((l) => owed.has(l.id))
+      ?? tac.missed.find((m) => owed.has(m.key));
+    if (!first) return;
+    setTacOpen("id" in first ? first.id : first.key);
+    window.setTimeout(() => document.querySelector(".gl-tac")?.scrollIntoView({ block: "center", behavior: "smooth" }), 250);
+  }, [fillFirst, tac, sel]);
+  const tacEditor = (key: string, name: string) => tac && tacOpen === key && (
+    <TacEditor key={key} t={tac} goal={tac.missed.find((m) => m.key === key) ?? { key, name }} onSaved={onTacSaved} onClose={() => setTacOpen(null)} />
+  );
   const kpis = [
     { l: selfOnly ? "Your achievement" : "Team achievement", v: TT ? pctText(TD / TT) : "–", s: label, tone: TT ? bandOf(TD / TT).tone : "" },
     { l: "Jobs done", v: String(TD), s: `of ${TT} targeted`, tone: "" },
@@ -403,6 +454,9 @@ function TeamGoals({ month, isCurrent, focusId, selfOnly }: { month: string; isC
                       {sel.rows.map((r) => <span key={r.contentFormatId} className="gl-mchip">{r.name}<b>{r.goalJC}</b></span>)}
                     </div>
                     <TimeAway off={timeOff[sel.editor.id]} rows={sel.rows} review={per === "m" ? null : label} />
+                    {tacDue && tacDue.review !== tac?.review && <TacNudge t={tacDue} month={month} onOpen={(h) => setPer(h)} />}
+                    {tac && <TacStrip t={tac} label={label} allOpen={tacOpen === "all"} onAll={() => tacToggle("all")} />}
+                    {tacEditor("all", "All goals")}
                     <div className="gl-tablewrap">
                       {adjusted ? (
                         <>
@@ -411,7 +465,7 @@ function TeamGoals({ month, isCurrent, focusId, selfOnly }: { month: string; isC
                           <span><i className="gl-dot team" />Team goal</span>
                           <span><i className="gl-dot co" />Company task</span>
                         </div>
-                        <div className="gl-table adj">
+                        <div className={"gl-table adj" + (tacOn ? " tac" : "")}>
                           <div className="gl-th"><span>Goal</span><span className="num">Target</span><span className="num">Done</span><span className="num">Hours</span><span className="num">+ Credit</span><span className="num">Adj. count</span><span>Adjusted</span><span>Status</span></div>
                           {lines.map((l) => {
                             const a = l.adj ?? { counted: Math.min(l.done, l.target), creditHours: 0, ownHours: 0 };
@@ -423,7 +477,8 @@ function TeamGoals({ month, isCurrent, focusId, selfOnly }: { month: string; isC
                             const w = (n: number) => (l.target ? Math.max(0, Math.min(100, (n / l.target) * 100)) : 0);
                             const teamH = tenths(a.creditHours * teamShare), coH = tenths(a.creditHours - teamH);
                             return (
-                              <div key={l.id} className="gl-tr">
+                              <Fragment key={l.id}>
+                              <div className="gl-tr">
                                 <b><i className="gl-dot own" />{l.name}</b><span className="num">{l.target}</span><b className="num">{l.done}</b>
                                 <span className="num gl-hrs">{a.ownHours > 0 ? `${a.ownHours} h` : "—"}</span>
                                 <span className={"num " + (a.creditHours > 0 ? "gl-credit" : "gl-muted")} title={a.creditHours > 0 ? [teamH > 0 && `${teamH} h team goal`, coH > 0 && `${coH} h company tasks`].filter(Boolean).join(" + ") : undefined}>
@@ -438,25 +493,30 @@ function TeamGoals({ month, isCurrent, focusId, selfOnly }: { month: string; isC
                                   </span>
                                   <b className={tone}>{pctText(x)}</b>
                                 </span>
-                                <span><span className={"gl-tag " + (ok ? "good" : "bad")}>{ok ? "Achieved" : "Not achieved"}</span></span>
+                                <span className="gl-stcell"><span className={"gl-tag " + (ok ? "good" : "bad")}>{ok ? "Achieved" : "Not achieved"}</span><TacButton t={tac} goalKey={l.id} open={tacOpen === l.id} onToggle={() => tacToggle(l.id)} /></span>
                               </div>
+                              {tacEditor(l.id, l.name)}
+                              </Fragment>
                             );
                           })}
                         </div>
                         </>
                       ) : (
-                      <div className="gl-table">
+                      <div className={"gl-table" + (tacOn ? " tac" : "")}>
                         <div className="gl-th"><span>Goal</span><span className="num">Month</span><span className="num">Target</span><span className="num">Done</span><span className="num">Pending</span><span>Progress</span><span>Status</span></div>
                         {lines.map((l) => {
                           const x = l.target ? l.done / l.target : 1, ok = l.done >= l.target;
                           const tone = ok ? "good" : x >= 0.5 ? "warn" : "bad";
                           return (
-                            <div key={l.id} className="gl-tr">
+                            <Fragment key={l.id}>
+                            <div className="gl-tr">
                               <b><i className="gl-dot own" />{l.name}</b><span className="num gl-muted">{l.month}</span><span className="num">{l.target}</span><b className="num">{l.done}</b>
                               <span className={"num " + (ok ? "gl-muted" : "bad")}>{tenths(Math.max(0, l.target - l.done))}</span>
                               <span className="gl-prog"><span className="gl-track sm"><span className={"gl-fill " + tone} style={{ width: `${Math.min(100, x * 100)}%` }} /></span><b className={tone}>{pctText(x)}</b></span>
-                              <span><span className={"gl-tag " + (ok ? "good" : "bad")}>{ok ? "Achieved" : "Not achieved"}</span></span>
+                              <span className="gl-stcell"><span className={"gl-tag " + (ok ? "good" : "bad")}>{ok ? "Achieved" : "Not achieved"}</span><TacButton t={tac} goalKey={l.id} open={tacOpen === l.id} onToggle={() => tacToggle(l.id)} /></span>
                             </div>
+                            {tacEditor(l.id, l.name)}
+                            </Fragment>
                           );
                         })}
                       </div>

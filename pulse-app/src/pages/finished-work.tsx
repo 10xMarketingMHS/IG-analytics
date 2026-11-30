@@ -65,7 +65,7 @@ export function FinishedWorkDialog({ editors, formats, brands, myEditorId, onClo
   async function add() {
     if (!person) return setErr("Pick who did it.");
     if (!type) return setErr("Pick its type.");
-    if (byTeam ? !team : !brandId) return setErr(byTeam ? "Pick its Ads team." : "Pick its brand.");
+    if (byTeam ? !team : !brandId) return setErr(byTeam ? "Pick its ad brand." : "Pick its brand.");
     if (!(n >= 1 && n <= 100)) return setErr("How many: 1 to 100.");
     if (!date || date > today || date < `${today.slice(0, 8)}01`) return setErr("Pick a day this month, today or earlier.");
     const h = hours;
@@ -129,7 +129,7 @@ export function FinishedWorkDialog({ editors, formats, brands, myEditorId, onClo
             </div>
             {byTeam ? (
               <div className="field">
-                <label className="f">Ads team <span className="req">*</span></label>
+                <label className="f">Ad brand <span className="req">*</span></label>
                 <select className="t" value={teamId} onChange={(e) => { setTeamId(e.target.value); setErr(null); }}>
                   <option value="">Pick a team…</option>
                   {teams.map((t) => <option key={t.id} value={t.id}>{t.name}{t.leadName ? ` · ${t.leadName}` : ""}</option>)}

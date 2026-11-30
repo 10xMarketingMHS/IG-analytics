@@ -1,0 +1,105 @@
+/* Report (report.tsx): the tactical meeting deck for each review, on the Pipeline page tokens (pipeline.css). */
+.rp .rp-month{width:auto;min-width:170px}
+.rp-reviews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.rp-review{display:flex;flex-direction:column;gap:14px;padding:18px 20px;min-height:260px}
+.rp-review.off{opacity:.78}
+.rp-rhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.rp-kicker{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--pp-acText)}
+.rp-rhead b{font-size:17px;font-weight:800;color:var(--pp-text)}
+.rp-tag{margin-left:auto;padding:3px 9px;border-radius:999px;background:var(--pp-sunk2);color:var(--pp-text2);font-size:11.5px;font-weight:700}
+.rp-tag.run{background:var(--pp-acSoft);color:var(--pp-acText)}
+.rp-big{display:flex;align-items:center;gap:14px}
+.rp-big>b{font-size:44px;font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.rp-big>span{display:flex;flex-direction:column;gap:3px;font-size:13.5px;font-weight:700;color:var(--pp-text)}
+.rp-big em{font-style:normal;font-size:12.5px;font-weight:500;color:var(--pp-text3)}
+.rp .good{color:var(--pp-good)}
+.rp .warn{color:var(--pp-warn)}
+.rp .bad{color:var(--pp-bad)}
+.rp-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.rp-stats span{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border:1px solid var(--pp-line);border-radius:12px;background:var(--pp-sunk);font-size:12px;color:var(--pp-text2)}
+.rp-stats b{font-size:18px;font-weight:800;color:var(--pp-text);font-variant-numeric:tabular-nums}
+.rp-forms{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--pp-text2)}
+.rp-forms b{color:var(--pp-text)}
+.rp-meter{flex:0 0 120px;height:6px;border-radius:99px;background:var(--pp-sunk2);overflow:hidden}
+.rp-meter i{display:block;height:100%;border-radius:inherit;background:var(--pp-ac)}
+.rp-note{margin:0;font-size:12.5px}
+.rp-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:12px;border-top:1px solid var(--pp-line2)}
+.rp-foot .pp-faint{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rp-skel{display:flex;flex-direction:column;gap:10px}
+.rp-skel i{display:block;height:14px;border-radius:7px;background:var(--pp-sunk2)}
+.rp-skel i:first-child{width:45%;height:38px}
+.rp-skel i:nth-child(2){width:80%}
+.rp-skel i:nth-child(3){width:60%}
+.rp-inside{padding:16px 20px;display:flex;flex-direction:column;gap:10px}
+.rp-inside>b{font-size:14px;font-weight:800}
+.rp-inside ol{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px;counter-reset:rp}
+.rp-inside li{counter-increment:rp;display:flex;flex-direction:column;gap:1px;padding-left:28px;position:relative;font-size:12.5px;color:var(--pp-text2)}
+.rp-inside li::before{content:counter(rp);position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:6px;display:grid;place-items:center;background:var(--pp-acSoft);color:var(--pp-acText);font-size:11px;font-weight:800}
+.rp-inside li span{font-size:13px;font-weight:700;color:var(--pp-text)}
+.rp-inside p{margin:4px 0 0;font-size:12px}
+@media (max-width:760px){
+  .rp-reviews,.rp-inside ol{grid-template-columns:1fr}
+  .rp-stats{grid-template-columns:1fr 1fr 1fr}
+  .rp-big>b{font-size:38px}
+}
+/* the cover, small: click to present */
+.rp-cover{position:relative;align-self:flex-start;padding:0;border:1px solid var(--pp-line);border-radius:10px;overflow:hidden;background:none;cursor:pointer;box-shadow:var(--pp-sh1)}
+.rp-cover:hover{border-color:var(--pp-ac)}
+.rp-play{position:absolute;right:10px;bottom:10px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.92);color:#14213d;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.3);transition:transform .15s}
+.rp-cover:hover .rp-play{transform:scale(1.08)}
+/* which deck: Tactical meeting or Management */
+.rp-decks{display:inline-flex;padding:3px;border:1px solid var(--pp-line);border-radius:11px;background:var(--pp-sunk)}
+.rp-decks button{height:30px;padding:0 13px;border:0;border-radius:8px;background:none;color:var(--pp-text2);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.rp-decks button.on{background:var(--pp-solid);color:var(--pp-text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+/* the deck waits for these deviation forms */
+.rp-wait{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--pp-warn) 35%,var(--pp-line));border-radius:12px;background:color-mix(in srgb,var(--pp-warn) 7%,transparent)}
+.rp-waithd{display:flex;flex-direction:column;gap:2px}
+.rp-waithd b{font-size:13.5px;color:var(--pp-text)}
+.rp-waithd span{font-size:12px;color:var(--pp-text2)}
+/* each name a chip: face, name, how many written; asked ones lit */
+.rp-wait ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.rp-wait li{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 9px 3px 3px;border:1px solid var(--pp-line);border-radius:999px;background:var(--pp-solid);font-size:12px}
+.rp-wait li b{font-weight:700;color:var(--pp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-wait li em{font-style:normal;color:var(--pp-text3);white-space:nowrap}
+.rp-wait li i{font-style:normal;font-size:10.5px;font-weight:700;color:var(--pp-text3);white-space:nowrap}
+.rp-wait li i.on{color:var(--pp-acText)}
+.rp-wait li:has(i.on){border-color:color-mix(in srgb,var(--pp-ac) 45%,var(--pp-line))}
+.rp-face{flex:none;width:22px;height:22px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--pp-acSoft);color:var(--pp-acText);font-size:11px;font-weight:800}
+.rp-face img{width:100%;height:100%;object-fit:cover}
+.rp-wait .kh-btn{align-self:flex-start}
+.rp-coverwrap{width:100%;min-width:0}
+/* the Management deck's effort rows (report-effort.tsx) */
+.rp-ef{display:flex;flex-direction:column;gap:12px;padding:16px 20px}
+.rp-efhd{display:flex;align-items:flex-start;gap:12px}
+.rp-efhd>span{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.rp-efhd b{font-size:14px;font-weight:800}
+.rp-efhd em{font-style:normal;font-size:12.5px;color:var(--pp-text2)}
+.rp-efchips{display:flex;flex-wrap:wrap;gap:6px}
+.rp-efchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--pp-line);border-radius:999px;background:var(--pp-solid);font-size:12.5px;font-weight:700;color:var(--pp-text)}
+.rp-efchip i{font-style:normal;font-size:11px;font-weight:700;color:var(--pp-acText)}
+.rp-efchip button{width:18px;height:18px;margin-right:-4px;border:0;border-radius:50%;background:var(--pp-sunk2);color:var(--pp-text2);font-size:13px;line-height:1;cursor:pointer;padding:0}
+.rp-efchip button:hover{background:color-mix(in srgb,var(--pp-bad) 18%,transparent);color:var(--pp-bad)}
+.rp-efchip.add{border-style:dashed;color:var(--pp-text2);cursor:pointer;background:none}
+.rp-efchip.add:hover{border-color:var(--pp-ac);color:var(--pp-acText)}
+.rp-efrows{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.rp-efrows li{display:grid;grid-template-columns:auto 180px 1fr auto;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--pp-line);border-radius:12px;background:var(--pp-sunk)}
+.rp-efrows .kh-in{height:32px;width:100%;box-sizing:border-box}
+.rp-efmove{display:inline-flex;flex-direction:column;gap:2px}
+.rp-efmove button{width:22px;height:15px;border:0;border-radius:4px;background:var(--pp-sunk2);color:var(--pp-text2);font-size:10px;line-height:1;cursor:pointer;padding:0}
+.rp-efmove button:disabled{opacity:.35;cursor:default}
+.rp-eftypes{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.rp-efadd{width:auto !important;height:28px !important;padding:0 8px;font-size:12px}
+.rp-efdel{width:28px;height:28px;border:0;border-radius:8px;background:none;color:var(--pp-text3);cursor:pointer}
+.rp-efdel:hover{background:color-mix(in srgb,var(--pp-bad) 14%,transparent);color:var(--pp-bad)}
+.rp-efunused{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--pp-text3)}
+.rp-effoot{display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--pp-line2)}
+@media (max-width:760px){
+  .rp-efrows li{grid-template-columns:auto 1fr auto}
+  .rp-eftypes{grid-column:1/-1}
+}
+/* the Super Admin went ahead without the missing forms */
+.rp-waitacts{display:flex;flex-wrap:wrap;gap:8px}
+.rp-wait .rp-waitacts .kh-btn{align-self:auto}
+.rp-force{border-color:color-mix(in srgb,var(--pp-warn) 50%,var(--pp-line)) !important;color:var(--pp-warn) !important}
+.rp-wait.forced{border-color:color-mix(in srgb,var(--pp-ac) 40%,var(--pp-line));background:color-mix(in srgb,var(--pp-ac) 6%,transparent)}
+.rp-wait li i.lead{color:var(--pp-acText)}

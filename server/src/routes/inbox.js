@@ -25,7 +25,7 @@ import { LINK_AFTER_DAYS, addDaysYmd, linksDueAt, schedulingReady } from "../sch
 export const inboxRouter = Router();
 
 // the number the board shows (pages/tasks.tsx taskRef)
-const REF = "coalesce(t.sid, regexp_replace(t.ad_id, '^AdID', 'AID', 'i'), t.svid, t.pid, t.tid)";
+const REF = "coalesce(t.sid, t.ad_id, t.svid, t.pid, t.tid)";
 // what kind of work a task is, for its row ("Social · 🎥 Reels"): its category
 // and type, from the type joined as wf
 const WORK = `t.task_type as "taskType", wf.name as "workType", wf.icon as "workIcon"`;

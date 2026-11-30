@@ -79,7 +79,7 @@ export function ConnectedAppsSection({ canChange = true }: { canChange?: boolean
       <section className="st-card">
         <div className="st-cardhead">
           <span className="st-titleline"><b>Connected apps</b><span className="st-count">{live.length}</span></span>
-          <span>Animus connects to one Ads team with one line made here. It picks that team's approved ads in its Builder and sends back the AD numbers each one became, straight into Ad uploads.</span>
+          <span>Animus connects to one ad brand with one line made here. It picks that ad brand's approved ads in its Builder and sends back the AD numbers each one became, straight into Ad uploads.</span>
         </div>
         {live.length === 0 && <div className="st-empty">Nothing connected yet. Make a line below.</div>}
         {live.map((c) => (
@@ -105,8 +105,8 @@ export function ConnectedAppsSection({ canChange = true }: { canChange?: boolean
           </div>
         )}
         <div className="st-foot">
-          <select className="st-in" value={teamId} onChange={(e) => setTeamId(e.target.value)} aria-label="Ads team it connects to" style={{ width: 180 }}>
-            <option value="">{data.teams.length ? "Ads team…" : "No Ads teams yet"}</option>
+          <select className="st-in" value={teamId} onChange={(e) => setTeamId(e.target.value)} aria-label="Ad brand it connects to" style={{ width: 180 }}>
+            <option value="">{data.teams.length ? "Ad brand…" : "No ad brands yet"}</option>
             {data.teams.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
           <input className="st-in grow" placeholder="Name it (for example, VSL funnel)" maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />

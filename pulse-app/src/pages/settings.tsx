@@ -155,6 +155,8 @@ function GeneralSection({ onDirty, seesCalendar }: { onDirty: (dirty: boolean) =
   // Draft values; null = not touched (showing what's saved).
   const [name, setName] = useState<string | null>(null);
   const [week, setWeek] = useState<"mon" | "sun" | null>(null);
+  // the most people a pod may have (Pods): 2 till it's set
+  const [podMax, setPodMax] = useState<number | null>(null);
   const [cal, setCal] = useState<WorkCalendar | null>(null);
   const [saving, setSaving] = useState(false);
   const [newHoliday, setNewHoliday] = useState("");
@@ -163,8 +165,10 @@ function GeneralSection({ onDirty, seesCalendar }: { onDirty: (dirty: boolean) =
   const c = cal ?? savedCal;
   const nameDirty = name !== null && name.trim() !== (org?.name ?? "") && name.trim() !== "";
   const weekDirty = week !== null && week !== org?.weekStart;
+  const savedPodMax = org?.pods?.maxPeople ?? 2;
+  const podMaxDirty = podMax !== null && podMax !== savedPodMax;
   const calDirty = cal !== null && JSON.stringify(cal) !== JSON.stringify(savedCal);
-  const dirty = nameDirty || weekDirty || calDirty;
+  const dirty = nameDirty || weekDirty || calDirty || podMaxDirty;
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   const setC = (patch: Partial<WorkCalendar>) => setCal({ ...c, ...patch });
@@ -175,7 +179,7 @@ function GeneralSection({ onDirty, seesCalendar }: { onDirty: (dirty: boolean) =
   const [y, m] = month.split("-").map(Number);
   const cc = capacityFor(c, y, m - 1);
 
-  function discard() { setName(null); setWeek(null); setCal(null); }
+  function discard() { setName(null); setWeek(null); setPodMax(null); setCal(null); }
   async function save() {
     if (!dirty) return;
     setSaving(true);
@@ -183,6 +187,7 @@ function GeneralSection({ onDirty, seesCalendar }: { onDirty: (dirty: boolean) =
       const body: Record<string, unknown> = {};
       if (nameDirty) body.name = name!.trim();
       if (weekDirty) body.weekStart = week;
+      if (podMaxDirty) body.pods = { maxPeople: podMax };
       if (calDirty) body.calendar = cal;
       await api("/org", { method: "PATCH", body: JSON.stringify(body) });
       // The calendar sets this month's and next month's capacity for everyone
@@ -223,6 +228,15 @@ function GeneralSection({ onDirty, seesCalendar }: { onDirty: (dirty: boolean) =
             <span className="st-label"><b>Week starts on</b><small>Used by This week and Last week across Echo</small></span>
             <Seg label="Week starts on" value={week ?? org?.weekStart ?? "mon"} options={[["mon", "Monday"], ["sun", "Sunday"]]}
               onChange={(v) => { if (canStore) setWeek(v); else toast.error("The week start needs a database update first."); }} />
+          </div>
+          <div className="st-row">
+            <span className="st-label">
+              <b>People in a pod</b>
+              <small>The most people a pod may have. Pods marks a pod past it. A pod may hold any number of channels.</small>
+            </span>
+            <Stepper className="sm" label="people in a pod" value={`${podMax ?? savedPodMax} at most`}
+              onDec={() => setPodMax(Math.max(1, (podMax ?? savedPodMax) - 1))} onInc={() => setPodMax(Math.min(10, (podMax ?? savedPodMax) + 1))}
+              decDisabled={!canStore || (podMax ?? savedPodMax) <= 1} incDisabled={!canStore || (podMax ?? savedPodMax) >= 10} />
           </div>
         </section>
       )}

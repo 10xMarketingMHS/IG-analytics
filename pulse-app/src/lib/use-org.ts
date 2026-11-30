@@ -15,6 +15,10 @@ export type Org = {
   attendance?: AttSettings;
   // Settings › Tasks & time › Scheduling: each post scheduled a Schedule job, or not (off by default)
   scheduling?: { perPostJob: boolean };
+  // Settings › Workspace › People in a pod: the most a pod may have (2 till it's set)
+  pods?: { maxPeople: number };
+  // Settings › Tasks & time › Pod review chain (server/src/review-route.js)
+  podReview?: { on: boolean; pod: boolean; lead: boolean; manager: "approve" | "notify" | "off"; passHours: number | null };
   // Settings › Tasks & time › Review hand-offs: hours a review waits before
   // the Team Leads, the Asst. Managers, then the Managers can review it too
   // (null: never; Asst. Managers: with the Managers)

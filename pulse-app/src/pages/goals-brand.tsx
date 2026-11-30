@@ -74,6 +74,8 @@ export function BrandGoals() {
   // a main type's sub-types fold under its row (Settings › Tasks & time)
   const { contentFormats } = useContentFormats();
   const folds = useFolds();
+  // a brand shows its Social types; its other ones (Service, Project) only when asked
+  const [showOther, setShowOther] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -119,9 +121,9 @@ export function BrandGoals() {
 
   const spots: Spot[] = [
     ...data.brands.map((b) => ({ key: `b:${b.id}`, id: b.id, name: b.name, team: false, sub: "Brand" })),
-    ...data.teams.map((t) => ({ key: `t:${t.id}`, id: t.id, name: t.name, team: true, sub: t.leadName ? `Ads team · ${t.leadName}` : "Ads team" })),
+    ...data.teams.map((t) => ({ key: `t:${t.id}`, id: t.id, name: t.name, team: true, sub: t.leadName ? `Ad brand · ${t.leadName}` : "Ad brand" })),
   ];
-  if (!spots.length) return <div className="gl-card gl-empty">No brands or Ads teams yet — add brands in Settings › Channels.</div>;
+  if (!spots.length) return <div className="gl-card gl-empty">No brands or ad brands yet — add brands in Settings › Channels.</div>;
   const typesFor = (s: Spot) => data.types.filter((t) => (t.category === "ad") === s.team);
   // the schedule types' needs follow their Social types (Reels schedule: what Reels needs)
   const derived = data.derived ?? {};
@@ -194,6 +196,12 @@ export function BrandGoals() {
     : { cls: "over", text: `${r.given - r.need} over` });
   const sel = spots.find((s) => s.key === selKey) ?? spots[0];
   const c = calc(sel);
+  // a brand: its Social types, its schedule types (they follow the Social goals), and any other type it
+  // has jobs on; an ad brand: its ad formats (all of typesFor). The totals don't change: hidden rows have no jobs.
+  const keepRow = (r: (typeof c.rows)[number]) => sel.team || showOther || r.t.category === "social" || !!derived[r.t.id] || r.jobs > 0 || saved.has(r.k) || (text(r.k) ?? "") !== "";
+  // Social first, then the schedule types that follow it, then anything else
+  const shownRows = c.rows.filter(keepRow).sort((a, b) => (a.t.category === "social" ? 0 : 1) - (b.t.category === "social" ? 0 : 1));
+  const hiddenN = c.rows.length - c.rows.filter((r) => sel.team || r.t.category === "social" || !!derived[r.t.id] || r.jobs > 0 || saved.has(r.k) || (text(r.k) ?? "") !== "").length;
   const selDirty = dirtyKeys.filter((k) => k.endsWith(`:${sel.id}`));
   const others = (s: Spot) => spots.filter((x) => x.team === s.team);
   const allNeed = (t: TypeRow, s: Spot) => (derived[t.id] ? derived[t.id].need
@@ -271,7 +279,7 @@ export function BrandGoals() {
       </div>
 
       <div className="gs-wrap">
-        <section className="gl-card gs-list" aria-label="Brands and Ads teams">
+        <section className="gl-card gs-list" aria-label="Brands and ad brands">
           <div className="gs-listhead"><b>Total counts</b><span>% given</span></div>
           <div className="gs-people">
             <button type="button" className={"gs-person" + (totalOn ? " on" : "")} aria-pressed={totalOn} onClick={() => setSelKey("total")}>
@@ -285,8 +293,8 @@ export function BrandGoals() {
           </div>
           <div className="gs-listhead gb-listsub"><b>Brands</b><span>% done</span></div>
           <div className="gs-people">{data.brands.length ? listGroup(false) : <small className="gb-none">No brands yet</small>}</div>
-          <div className="gs-listhead gb-listsub"><b>Ads teams</b></div>
-          <div className="gs-people">{data.teams.length ? listGroup(true) : <small className="gb-none">No Ads teams yet</small>}</div>
+          <div className="gs-listhead gb-listsub"><b>Ad brands</b></div>
+          <div className="gs-people">{data.teams.length ? listGroup(true) : <small className="gb-none">No ad brands yet</small>}</div>
         </section>
 
         {totalOn ? (
@@ -296,7 +304,7 @@ export function BrandGoals() {
               <span className="gl-ava md gb-ava gb-sigma">Σ</span>
               <span>
                 <b>Total counts</b>
-                <small>All brands and Ads teams · {monthName(month)} goals</small>
+                <small>All brands and ad brands · {monthName(month)} goals</small>
               </span>
               <Link to="/goals-board?tab=set" className="gs-cal">{IC.gear}Set goals</Link>
             </div>
@@ -307,7 +315,7 @@ export function BrandGoals() {
             </div>
             <div className="gs-capline">
               <span className="gs-formula">
-                {tNeed ? `Brands ${totals.filter((r) => r.t.category !== "ad").reduce((n, r) => n + r.need, 0)} + Ads teams ${totals.filter((r) => r.t.category === "ad").reduce((n, r) => n + r.need, 0)} = ${tNeed} jobs` : "No brand goals set yet"}
+                {tNeed ? `Brands ${totals.filter((r) => r.t.category !== "ad").reduce((n, r) => n + r.need, 0)} + Ad brands ${totals.filter((r) => r.t.category === "ad").reduce((n, r) => n + r.need, 0)} = ${tNeed} jobs` : "No brand goals set yet"}
                 <small>Given to editors comes from Set goals{tExtra ? ` · ${tExtra} more given for types with no brand goal` : ""} · done counts what's completed in {monthName(month)}</small>
               </span>
             </div>
@@ -322,7 +330,7 @@ export function BrandGoals() {
                   if (!rs.length) return null;
                   return (
                     <Fragment key={label}>
-                      <div className="gb-grp">{label}<small>{ad ? "every Ads team" : "every brand"}</small></div>
+                      <div className="gb-grp">{ad ? "Ad formats" : label}<small>{ad ? "across every ad brand" : "every brand"}</small></div>
                       {folded(rs, (x) => x.need > 0 || x.given > 0).map(({ r, sub, subs, open }) => {
                         // a main type's row adds up its sub-types
                         const all = {
@@ -351,7 +359,7 @@ export function BrandGoals() {
               </div>
             </div>
             <p className="gs-hint">
-              Brands need adds up every brand's goal for the type (Ads: every Ads team's). Given is what the editors' goals in Set goals add up to.
+              Brands need adds up every brand's goal for the type (Ad formats: every ad brand's). Given is what the editors' goals in Set goals add up to.
               When they match, everything the brands need has someone on it. Done counts the type's tasks completed this month.
               A schedule type (Reels schedule, Story schedule…) needs what the Social types that count as it need: set those in Settings › Tasks & time › Scheduling.
             </p>
@@ -379,7 +387,7 @@ export function BrandGoals() {
                 <b>{sel.name}</b>
                 <small>{sel.sub} · {monthName(month)} goals</small>
               </span>
-              <Link to={sel.team ? "/settings?s=tasks" : "/settings?s=channels"} className="gs-cal">{IC.gear}{sel.team ? "Ads teams" : "Brands"}</Link>
+              <Link to={sel.team ? "/settings?s=tasks" : "/settings?s=channels"} className="gs-cal">{IC.gear}{sel.team ? "Ad brands" : "Brands"}</Link>
             </div>
             <div className="gs-tiles">
               <div><b>{c.need}</b><span>jobs needed</span></div>
@@ -389,7 +397,7 @@ export function BrandGoals() {
             <div className="gs-capline">
               <span className="gs-formula">
                 {filled.length ? `${filled.map((r) => `${r.jobs} ${r.t.name}`).join(" + ")} = ${c.need} job${c.need === 1 ? "" : "s"}` : "No jobs set yet"}
-                <small>{sel.team ? "Ads made for this team" : "Social, Service and Project work for this brand"} · done counts what's completed in {monthName(month)}</small>
+                <small>{sel.team ? "Its ad formats" : "Its Social work"} · done counts what's completed in {monthName(month)}</small>
               </span>
             </div>
           </section>
@@ -399,8 +407,8 @@ export function BrandGoals() {
               <div className="gs-table">
                 <div className="gs-row gb-r gs-th"><span>Task type</span><span className="c">Jobs</span><span className="c">Done</span><span className="r">{sel.team ? "All teams" : "All brands"} · team goals</span></div>
                 {c.rows.length === 0 ? (
-                  <div className="gl-empty">No {sel.team ? "Ads" : "Social, Service or Project"} types are tracked in goals yet — add them in Settings · Tasks & time.</div>
-                ) : folded(c.rows, (x) => saved.has(x.k)).map(({ r, sub, subs, open }) => {
+                  <div className="gl-empty">No {sel.team ? "Ads" : "Social"} types are tracked in goals yet — add them in Settings · Tasks & time.</div>
+                ) : folded(shownRows, (x) => saved.has(x.k)).map(({ r, sub, subs, open }) => {
                   // A main type with sub-types is only a heading: its row adds them up, and they take the
                   // jobs. A goal saved on it from before keeps its box until it's cleared.
                   const hasOld = !sub && headingNow(r.t.id) && saved.has(r.k);
@@ -435,8 +443,16 @@ export function BrandGoals() {
                 })}
               </div>
             </div>
+            {!sel.team && (hiddenN > 0 || showOther) && (
+              <div className="gs-kinds">
+                <span>{showOther
+                  ? `Showing every type, Service and Project too.`
+                  : `${hiddenN} Service and Project type${hiddenN === 1 ? "" : "s"} hidden: they aren't ${sel.name}'s goals. Its schedule types stay, as they follow its Social goals.`}</span>
+                <button type="button" className="gl-btn sm" onClick={() => setShowOther((v) => !v)}>{showOther ? "Show only Social" : "Show them"}</button>
+              </div>
+            )}
             <p className="gs-hint">
-              Jobs is how many of each type {sel.name} needs in {monthName(month)}. Done counts that type's tasks completed for {sel.team ? "this Ads team" : "this brand"} this month.
+              Jobs is how many of each type {sel.name} needs in {monthName(month)}. Done counts that type's tasks completed for {sel.team ? "this ad brand" : "this brand"} this month.
               The last column adds up every {sel.team ? "team" : "brand"} and sets it against the team's goals: give out the rest in Set goals. Brand goals don't change anyone's score.
               A type with sub-types is only a heading: open it and enter the jobs on its sub-types. A schedule type isn't typed in: it needs what
               the Social types that count as it need here.

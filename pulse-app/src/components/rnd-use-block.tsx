@@ -87,7 +87,7 @@ export function RndUseBlock({ task, formats, people, channels, adTeams, canDecid
     const d = drafts?.[k];
     if (!d) return "…";
     if (!d.contentFormatId) return `Pick the ${KIND_WORD[k]}'s type.`;
-    if (k === "ad" && byTeam ? !d.adTeamId : !d.channelId) return k === "ad" && byTeam ? "Pick the Ads team." : `Pick the ${KIND_WORD[k]}'s brand.`;
+    if (k === "ad" && byTeam ? !d.adTeamId : !d.channelId) return k === "ad" && byTeam ? "Pick the ad brand." : `Pick the ${KIND_WORD[k]}'s brand.`;
     if (!d.editorId) return `Pick who makes the ${KIND_WORD[k]}.`;
     return null;
   };
@@ -153,7 +153,7 @@ export function RndUseBlock({ task, formats, people, channels, adTeams, canDecid
                 </select>
               </label>
               {k === "ad" && byTeam ? (
-                <label>Ads team
+                <label>Ad brand
                   <select value={d.adTeamId} onChange={(e) => setD(k, { adTeamId: e.target.value })}>
                     <option value="">Pick a team</option>
                     {adTeams.map((x) => <option key={x.id} value={x.id}>{x.name}{x.leadName ? ` · ${x.leadName}` : ""}</option>)}

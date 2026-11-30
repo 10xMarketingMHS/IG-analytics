@@ -387,7 +387,7 @@ export function MetricsPage() {
         </label>
         <label className="pp-search">
           <Icon name="search" size={18} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, SID or AID…" aria-label="Search" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, SID or ADID…" aria-label="Search" />
         </label>
         {filtered && (
           <button type="button" className="pp-clear" onClick={() => { setTypeFilter("all"); setTypePick(""); setBrandPick(""); setEditorFilter(""); setStageFilter(""); setQ(""); }}>Clear filters</button>

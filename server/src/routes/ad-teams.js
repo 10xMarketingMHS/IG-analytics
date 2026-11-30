@@ -6,7 +6,7 @@ import { adTeamsReady } from "../ad-uploads.js";
 
 // Ads teams (Settings › Tasks & time): the teams ads are made for — VSL,
 // Longer Life, Webinar — each with its lead. An Ad task picks its team and is
-// numbered within it (AID-00001…); its task type stays shared, so goals don't
+// numbered by its ADID (one count across every team); its task type stays shared, so goals don't
 // split by team. Everyone signed in reads the list (the task form needs it);
 // admins and the task_settings grant change it. Removing one keeps its tasks.
 //   GET    /ad-teams          { teams: [{ id, name, leadName, active, tasks }] }

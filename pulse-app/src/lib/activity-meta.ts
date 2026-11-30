@@ -27,6 +27,8 @@ export const VERB_META: Record<ActivityVerb, { icon: string; cls: string }> = {
   editor_added: { icon: "🧑‍🎨", cls: "v-editor" },
   review_requested: { icon: "👀", cls: "v-task" },
   review_copied: { icon: "⏰", cls: "v-task" },
+  // the pod review chain finished: the Managers are told (Settings › Tasks & time)
+  review_finished: { icon: "✅", cls: "v-task" },
   sent_back: { icon: "↩️", cls: "v-task" },
   reopened: { icon: "🔄", cls: "v-task" },
   deleted: { icon: "🗑️", cls: "v-task" },

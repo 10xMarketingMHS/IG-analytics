@@ -696,14 +696,9 @@ html[data-theme="dark"] .task-panel-scrim.tp2-scrim{background:rgba(0,0,0,.55)}
 .tp2-type.within{border-color:var(--tb-ac);border-style:solid}
 .tp2-subtypes{display:flex;flex-direction:column;gap:6px;margin-top:2px;padding:9px 10px;border-left:2px solid var(--tb-ac);border-radius:0 10px 10px 0;background:color-mix(in srgb,var(--tb-ac) 5%,transparent)}
 .tp2-subhead{font-size:11.5px;font-weight:700;color:var(--tb-text2)}
-/* once a type is picked, the others are one-line pills (their points on hover), so the
-   form below comes up; the pick, and the main type it sits under, keep their size */
-.tp2-typegroups.picked{gap:8px;padding:10px 12px}
-.tp2-typegroups.picked .tp2-typegroup{gap:5px}
-.picked .tp2-type:not(.on):not(.within){flex-direction:row;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;color:var(--tb-text2)}
-.picked .tp2-type:not(.on):not(.within):hover{color:var(--tb-text)}
-.picked .tp2-type:not(.on):not(.within) small,.picked .tp2-type:not(.on):not(.within) .tp2-type-goal{display:none}
-.picked .tp2-types{align-items:center}
+/* once one is picked the others only dim (same size, so nothing below jumps) */
+.picked .tp2-type:not(.on):not(.within){opacity:.6}
+.picked .tp2-type:not(.on):not(.within):hover{opacity:1}
 /* Add finished work (Admins and the Super Admin): a quieter button beside New task */
 .tb-new.ghost{background:var(--tb-panel);color:var(--tb-text);border:1px solid var(--tb-line);box-shadow:none}
 /* an admin's toolbar has Add finished work too: short of room, it's its icon
@@ -743,3 +738,46 @@ html[data-theme="dark"] .task-panel-scrim.tp2-scrim{background:rgba(0,0,0,.55)}
 .tp2 input.t.tp2-jobs-n,.tp2-jobs-n{width:64px!important;height:30px!important;padding:0 8px!important;border:1.5px solid var(--tb-line);border-radius:999px;background:var(--tb-solid);
   color:var(--tb-text);font:700 12.5px 'Plus Jakarta Sans',sans-serif;text-align:center}
 .tb-jobs{margin-left:4px;padding:0 5px;border-radius:5px;background:var(--tb-acSoft);color:var(--tb-acText);font-size:10.5px;font-weight:800}
+/* Ads: Persona, Angle and Format (pages/tasks.tsx adPick) */
+.tp2-adpick{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.tp2-ngrid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:640px){.tp2-ngrid3{grid-template-columns:minmax(0,1fr)}}
+.tp2-adbox{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tp2-adline{display:flex;align-items:center;gap:8px;min-width:0}
+.tp2-adline>span{flex:none;width:56px;font-size:12px;color:var(--tb-text3)}
+.tp2-adline select{min-width:0;max-width:220px}
+.tp2 .tp2-adbox .tp2-faint{white-space:normal;line-height:1.45}
+
+/* Picking in the New task sheet doesn't make things jump: the other chips
+   keep their size (they only dim), the "Which …?" box unfolds, and choices
+   fade between states. */
+.tp2-kind,.tp2-type,.tp2-chip,.tp2-pill,.tp2-segs button{
+  transition:background-color .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease,opacity .2s ease}
+.tp2-subtypes{animation:tp2-unfold .26s cubic-bezier(.2,.8,.2,1) backwards}
+@keyframes tp2-unfold{
+  from{max-height:0;opacity:0;padding-top:0;padding-bottom:0;margin-top:0;overflow:hidden}
+  to{max-height:320px;opacity:1;overflow:hidden}}
+@media (prefers-reduced-motion:reduce){
+  .tp2-kind,.tp2-type,.tp2-chip,.tp2-pill,.tp2-segs button{transition:none}
+  .tp2-subtypes{animation:none}
+}
+
+/* The tactical review that's due (goals-tactical.tsx, TacDueCard): one small card */
+.tac-due{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;margin:0 0 14px;padding:10px 12px 10px 10px;border:1px solid oklch(0.55 0.2 25 / .22);border-radius:14px;background:var(--tb-panel);box-shadow:var(--tb-sh1)}
+.tac-due-ic{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;background:var(--tb-badSoft);color:var(--tb-bad)}
+.tac-due-tx{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 240px;font-size:12px;color:var(--tb-text2)}
+.tac-due-tx b{font-size:13px;color:var(--tb-text)}
+.tac-due-tx em{font-style:normal;font-weight:700;color:var(--tb-bad)}
+.tac-due-acts{display:flex;align-items:center;gap:6px}
+.tac-due-later{height:30px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:var(--tb-text3);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.tac-due-later:hover{background:var(--tb-sunk);color:var(--tb-text2)}
+.tac-due-go{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:9px;background:var(--tb-acGrad);color:#fff;font-size:12px;font-weight:700;text-decoration:none;box-shadow:var(--tb-acShadow)}
+.tac-due-go:hover{filter:brightness(1.06)}
+
+/* the pod review chain on a task in Review: each step, done / now / still to come */
+.tp2-chain{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 16px;border-top:1px solid var(--tb-line);background:var(--tb-solid);font-size:12px}
+.tp2-chainhd{margin-right:2px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--tb-text3,#888)}
+.tp2-chainstep{padding:3px 9px;border-radius:99px;font-weight:700;white-space:nowrap;border:1px solid var(--tb-line);color:var(--tb-text3,#888)}
+.tp2-chainstep.done{border-color:transparent;background:color-mix(in srgb,#16a34a 14%,transparent);color:#15803d}
+.tp2-chainstep.now{border-color:transparent;background:color-mix(in srgb,#d97706 16%,transparent);color:#b45309}
+.tp2-chainsep{color:var(--tb-text3,#888)}

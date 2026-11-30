@@ -110,6 +110,12 @@ export type ChatEvent =
   | { type: "typing"; channelId: string; parentId: string | null; userId: string }
   // a conversation's pins changed
   | { type: "pins"; channelId: string }
+  // an admin asked you to fill your tactical review (components/tactical-ask.tsx)
+  | { type: "tactical-ask"; review: string; endsAt: string }
+  // someone saved their tactical review, was asked, or a lead answered one (the Review tab re-reads)
+  | { type: "tactical-update"; review: string | null }
+  // someone changed a month's pods (pages/pods.tsx re-reads it)
+  | { type: "pods-update"; month: string }
   // Not from the server: the stream came back after a drop, so anything open
   // should refetch what it may have missed.
   | { type: "resync" };
@@ -176,9 +182,9 @@ export function channelTitle(c: ChatChannel, people: Map<string, ChatPerson>, me
   return c.kind === "dm" ? dmTitle(c, people, me) : `#${c.name}`;
 }
 
-// The number people know a task by: its brand's SID/AID/SVID/PID, else the TID.
+// The number people know a task by: its brand's SID/SVID/PID or its ADID, else the TID.
 export function taskLabel(t: Pick<ChatTask, "sid" | "ad_id" | "svid" | "pid" | "tid">) {
-  return t.sid || t.ad_id?.replace(/^AdID/i, "AID") || t.svid || t.pid || t.tid || "Task";
+  return t.sid || t.ad_id?.replace(/^(AID|AdID)-/, "ADID-") || t.svid || t.pid || t.tid || "Task";
 }
 
 // A message's body with its <@id> / <task:id> tokens spelled out — for

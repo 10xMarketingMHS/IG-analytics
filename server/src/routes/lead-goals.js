@@ -6,6 +6,7 @@ import { hasColumn } from "../schema-flags.js";
 import { logActivity } from "../activity.js";
 import { scoreMonthAll } from "../goal-score.js";
 import { jobCount } from "../job-count.js";
+import { podsUnderLeads } from "./pod-goals.js";
 
 // Goals › Lead goals: a Team Lead's key results for a month — 200 L1
 // Conversions, 500 Leads, 50,000 Followers — the team delivers and the lead
@@ -45,7 +46,7 @@ const tenths = (n) => Math.round(n * 10) / 10;
 const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 // May the caller set goals (Set goals' permission)? Asked of the same check the routes use.
-function mayEditGoals(req) {
+export function mayEditGoals(req) {
   return new Promise((resolve, reject) => {
     const res = { status: () => ({ json: () => resolve(false) }) };
     requirePermission("edit_goals", { mode: "change" })(req, res, (err) => (err ? reject(err) : resolve(true)));
@@ -56,7 +57,7 @@ async function callerEditor(req) {
   return rows[0]?.editor_id ?? null;
 }
 // The Team Leads (Team › Roster position), active
-async function teamLeads(orgId) {
+export async function teamLeads(orgId) {
   const { rows } = await pool.query(
     `select id, name, image_url as "imageUrl", designation from editor
       where org_id = $1 and active and lower(trim(coalesce(designation, ''))) = 'team lead' order by name`,
@@ -71,8 +72,8 @@ async function teamLeads(orgId) {
 // follower counts (follower_snapshot). A channel's start is its last count of
 // last month, or, connected during this one, its first count here (so its
 // existing followers aren't "new"). A review not over yet runs to now. Net:
-// unfollows come off.
-async function followerTotals(orgId, month) {
+// unfollows come off. channelIds: only those channels' accounts (Pod goals).
+export async function followerTotals(orgId, month, channelIds = null) {
   const end1 = `${month.slice(0, 8)}15`, end2 = lastDayOf(month), prevEnd = lastDayOf(prevMonth(month));
   const today = todayIst();
   const { rows } = await pool.query(
@@ -85,9 +86,9 @@ async function followerTotals(orgId, month) {
        join account a on a.id = c.account_id
        join platform p on p.id = a.platform_id
        left join workspace w on w.id = a.workspace_id
-      where c.org_id = $1 and c.follower_count is not null
+      where c.org_id = $1 and c.follower_count is not null and ($5::uuid[] is null or a.workspace_id = any($5::uuid[]))
       order by w.name nulls last, c.provider`,
-    [orgId, prevEnd, end1, end2],
+    [orgId, prevEnd, end1, end2, channelIds],
   ).catch(() => ({ rows: [] }));
   const future = today < month;
   const list = rows.map((r) => {
@@ -107,14 +108,16 @@ async function followerTotals(orgId, month) {
 // target is half of each type's goal (Review 1 the first half, after leave),
 // done is that type's tasks approved in those days, each counted only up to its
 // target. Everyone with goals this month who counts in the task score, but the Team Leads.
-async function teamReviews(orgId, month) {
+// ids: just those people, leads too (Pod goals: a pod's people).
+export async function teamReviews(orgId, month, ids = null) {
   const [scores, people, done] = await Promise.all([
     scoreMonthAll(orgId, month),
     pool.query(
       `select id, name, image_url as "imageUrl", designation from editor
-        where org_id = $1 and active and lower(trim(coalesce(designation, ''))) <> 'team lead'
+        where org_id = $1 and active and ($2::uuid[] is not null or lower(trim(coalesce(designation, ''))) <> 'team lead')
+          and ($2::uuid[] is null or id = any($2::uuid[]))
           and coalesce((to_jsonb(editor)->>'in_task_score')::boolean, true)`,
-      [orgId],
+      [orgId, ids],
     ),
     pool.query(
       `select editor_id, content_format_id,
@@ -173,7 +176,9 @@ leadGoalsRouter.get("/lead-goals", async (req, res, next) => {
       followerTotals(req.orgId, month),
       teamReviews(req.orgId, month),
     ]);
-    res.json({ ready: true, valueReady: withValue, month, prevMonth: prevMonth(month), canEdit, me, leads: shown, goals: goals.rows, followers, team });
+    // each pod's goals beside the lead's (Goals › Pod goals): the pods under the leads shown
+    const pods = (await podsUnderLeads(req.orgId, month))?.filter((p) => !p.underLeads || p.underLeads.some((id) => shown.some((l) => l.id === id))) ?? null;
+    res.json({ ready: true, valueReady: withValue, month, prevMonth: prevMonth(month), canEdit, me, leads: shown, goals: goals.rows, followers, team, pods });
   } catch (err) {
     next(err);
   }

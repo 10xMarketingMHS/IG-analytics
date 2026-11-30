@@ -11,7 +11,8 @@ import { validYmd } from "../leave-math.js";
 import { callerEditorId, nextBrandTaskRef, nextTaskRef, taskSelect } from "./tasks.js";
 import { taskPostDetails } from "../post-details.js";
 import {
-  LINK_AFTER_DAYS, NEEDS_SCHED_DB, addDaysYmd, scheduleCreditType, isScheduler, linksDueAt, sameLink, scheduleFormat, scheduleStage, schedulerIds, schedulingReady, scheduledOn,
+  LINK_AFTER_DAYS, NEEDS_SCHED_DB, addDaysYmd, scheduleCreditType, inScheduleScope, isScheduler, linksDueAt, sameLink, scheduleFormat, scheduleScope, scheduleStage,
+  schedulerIds, schedulingReady, scheduledOn,
 } from "../scheduling.js";
 
 // Scheduling approved Social tasks (../scheduling.js). The schedulers — anyone
@@ -41,18 +42,21 @@ const clockWords = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); retur
 // Once their position's Page access row is saved (../page-access.js), its
 // Scheduling ticks stand in for the leads rule: See opens everyone's list,
 // Change acts as a lead. A Schedule goal keeps its own scheduler's part either way.
+// scope: someone in a pod (not a lead) sees and takes only their channels' work of the types
+// their Schedule goals count (../scheduling.js scheduleScopes); null: everything.
 async function who(req) {
   const [me, viewer] = await Promise.all([callerEditorId(req), taskViewer(req)]);
   const today = viewer.seesAll || viewer.rank <= 2;
-  const [sees, lead, scheduler] = await Promise.all([
+  const [sees, lead, scheduler, scope] = await Promise.all([
     mayPage(req, "scheduling", "see", today), mayPage(req, "scheduling", "change", today), isScheduler(req.orgId, me),
+    scheduleScope(req.orgId, me),
   ]);
-  return { me, sees: sees || lead, lead, scheduler };
+  return { me, sees: sees || lead, lead, scheduler, scope: lead ? null : scope };
 }
 
 async function taskRow(orgId, taskId) {
   const { rows } = await pool.query(
-    `select t.id, t.title, t.status, t.task_type, t.post_id, t.channel_id, t.editor_id, t.scheduler_id, t.schedule_from,
+    `select t.id, t.title, t.status, t.task_type, t.post_id, t.channel_id, t.content_format_id, t.editor_id, t.scheduler_id, t.schedule_from,
             t.post_on::text as post_on, to_char(t.post_time, 'HH24:MI') as post_time, ${REF} as ref, se.name as scheduler_name,
             (t.completed_at at time zone 'Asia/Kolkata')::date::text as done_on
        from task t left join editor se on se.id = t.scheduler_id
@@ -65,7 +69,8 @@ async function taskRow(orgId, taskId) {
 async function mayOpen(req, t, w) {
   return (!!t.schedule_from && (w.sees || w.scheduler || (!!w.me && w.me === t.scheduler_id))) || (await mayOpenTask(req, t.id));
 }
-const canAct = (t, w) => !!t.schedule_from && t.status === "done" && (w.lead || (!!w.me && w.me === t.scheduler_id) || (!t.scheduler_id && w.scheduler));
+const canAct = (t, w) => !!t.schedule_from && t.status === "done"
+  && (w.lead || (!!w.me && w.me === t.scheduler_id) || (!t.scheduler_id && w.scheduler && inScheduleScope(w.scope, t)));
 // Finished Social work that never went through Scheduling (added as finished
 // work, or a type that doesn't go there): a lead or an admin adds its post
 // from its link afterwards (POST /tasks/:id/post), so its numbers sync.
@@ -146,7 +151,9 @@ schedulingRouter.get("/scheduling", async (req, res, next) => {
       [req.orgId, w.sees, w.me],
     );
     const today = await scheduledOn(req.orgId, istToday(), w.sees ? null : w.me ?? "00000000-0000-0000-0000-000000000000");
-    res.json({ tasks: rows, me: w.me, lead: w.lead, scheduler: w.scheduler, today });
+    // someone in a pod: their own, and only their channels' and Schedule types' work besides
+    const tasks = w.scope ? rows.filter((t) => (!!w.me && t.scheduler_id === w.me) || inScheduleScope(w.scope, t)) : rows;
+    res.json({ tasks, me: w.me, lead: w.lead, scheduler: w.scheduler, today });
   } catch (err) { next(err); }
 });
 
@@ -180,7 +187,9 @@ schedulingRouter.patch("/tasks/:id/schedule", requireEditor, requireActiveEod, a
     const d = parsed.data;
     const w = await who(req);
     if (!canAct(t, w)) {
-      return res.status(403).json({ error: t.scheduler_id ? `${t.scheduler_name ?? "Another scheduler"} has taken this one.` : "Scheduling is for the people with a Schedule goal this month." });
+      return res.status(403).json({ error: t.scheduler_id ? `${t.scheduler_name ?? "Another scheduler"} has taken this one.`
+        : w.scheduler ? "This one is for another channel's or type's scheduler (your pod's channels and your Schedule goals)."
+        : "Scheduling is for the people with a Schedule goal this month." });
     }
     const sets = [], params = [req.params.id];
     const push = (col, v) => { params.push(v); sets.push(`${col} = $${params.length}`); };
@@ -270,7 +279,8 @@ async function creditSchedule(orgId, t, schedulerId, userId, fmt) {
   if (rowCount) return null;
   const category = fmt.category ?? "service";
   const kind = { social: ["sid", "sid"], ad: ["adid", "ad_id"], service: ["svid", "svid"], project: ["pid", "pid"] }[category] ?? ["svid", "svid"];
-  const [tid, brandRef] = await Promise.all([nextTaskRef(orgId, "tid"), t.channel_id ? nextBrandTaskRef(t.channel_id, kind[0]) : null]);
+  // (a scheduling credit isn't an ad, so it takes no ADID)
+  const [tid, brandRef] = await Promise.all([nextTaskRef(orgId, "tid"), t.channel_id && kind[0] !== "adid" ? nextBrandTaskRef(t.channel_id, kind[0]) : null]);
   const frozen = await hasColumn("task", "points_at_done");
   const { rows } = await pool.query(
     `insert into task (org_id, editor_id, channel_id, title, description, status, priority, task_type, accepted, content_format_id,

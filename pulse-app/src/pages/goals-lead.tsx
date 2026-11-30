@@ -4,6 +4,9 @@ import { api, ApiError } from "@/lib/api";
 import { gradFor } from "@/lib/editor-visuals";
 import { PositionMark } from "@/components/position-mark";
 import { monthName, tenths } from "@/lib/goal-periods";
+import { Link } from "react-router-dom";
+import { KIND, standingOf, type PodRow } from "@/lib/pod-goals";
+import { LeadPlans } from "@/pages/goals-lead-plans";
 
 // Goals › Lead goals (server/src/routes/lead-goals.js): each Team Lead's key
 // results for the month — 200 L1 Conversions, 500 Leads, 50,000 Followers —
@@ -27,7 +30,12 @@ type Followers = { accounts: number; now: number; r1: number; r2: number; month:
 type Resp = {
   ready: boolean; valueReady?: boolean; error?: string; month: string; prevMonth?: string; canEdit: boolean; me: string | null;
   leads: Lead[]; goals: Goal[]; followers: Followers; team: Member[];
+  // the pods under the leads shown, with their own goals (Goals › Pod goals); underLeads null: every lead's
+  pods?: LeadPod[] | null;
 };
+type LeadPod = Pick<PodRow, "id" | "name" | "kind" | "color" | "leadIds" | "goals" | "followers" | "ads"> & { underLeads: string[] | null };
+// a pod goal answers a key result: Followers to Followers, anything else by the same name
+const normName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 // a key result being edited: numbers as typed
 type Row = { id: string | null; name: string; kind: Kind; target: string; value: string; r1: string; r2: string };
 
@@ -76,6 +84,8 @@ export function LeadGoals() {
   const [newValue, setNewValue] = useState("");
   const [half, setHalf] = useState<"h1" | "h2">(new Date().getDate() <= 15 ? "h1" : "h2");
   const [byChannel, setByChannel] = useState(false);
+  // key results open to show each pod's part
+  const [byPod, setByPod] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     let live = true;
@@ -145,6 +155,11 @@ export function LeadGoals() {
     return { target, r1t, r2t, a1, a2, month: sum, value, ...pace(target, sum, n0) };
   };
   const st = rows.map(standing);
+  // the pods under this lead (their people report to them, or to nobody yet), and each key result's pod goals
+  const leadPods = (data.pods ?? []).filter((p) => !p.underLeads || p.underLeads.includes(sel.id));
+  const podsOf = (r: Row) => leadPods.map((p) => ({ p, g: p.goals.find((g) => (r.kind === "followers" ? g.kind === "followers" : g.kind !== "followers" && normName(g.name) === normName(r.name))) }))
+    .filter((x): x is { p: LeadPod; g: NonNullable<typeof x.g> } => !!x.g);
+  const togglePod = (key: string) => setByPod((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   // Revenue: every key result with a value, count × value — the target, each review and the month
   const valued = rows.map((r, i) => ({ r, s: st[i] })).filter((x) => x.s.value > 0);
   const rev = valued.length ? (() => {
@@ -289,6 +304,17 @@ export function LeadGoals() {
                             New followers · {f.accounts} channel{f.accounts === 1 ? "" : "s"} {byChannel ? "▴" : "▾"}
                           </button>
                         ) : <small>Typed in at the meetings</small>}
+                        {(() => {
+                          const pm = podsOf(r);
+                          if (!pm.length) return null;
+                          const key = r.id ?? `new-${i}`, open = byPod.has(key);
+                          const given = pm.reduce((n, x) => n + (Number(x.g.target) || 0), 0), target = Number(r.target) || 0;
+                          return (
+                            <button type="button" className="lg-chan lg-podbtn" aria-expanded={open} onClick={() => togglePod(key)}>
+                              By pod · {n0(given)} of {n0(target)} given to {pm.length} pod{pm.length === 1 ? "" : "s"} {open ? "▴" : "▾"}
+                            </button>
+                          );
+                        })()}
                       </span>
                       <span className="c lg-cell">
                         {canEdit
@@ -343,6 +369,43 @@ export function LeadGoals() {
                         ))}
                       </div>
                     )}
+                    {byPod.has(r.id ?? `new-${i}`) && (() => {
+                      const pm = podsOf(r).map((x) => ({ ...x, s: standingOf(x.g, x.p, elapsed) }));
+                      if (!pm.length) return null;
+                      const fmtOf = (x: (typeof pm)[number], v: number | null) => (v == null ? "—" : x.g.kind === "followers" ? plus(v) : KIND[x.g.kind].fmt(v));
+                      const sum = (k: "target" | "a1" | "a2" | "month") => pm.reduce((n, x) => n + (Number(k === "target" ? x.g.target : x.s[k]) || 0), 0);
+                      const rate = pm.some((x) => KIND[x.g.kind].rate);
+                      const target = Number(r.target) || 0, given = sum("target");
+                      return (
+                        <div className="lg-chans">
+                          {pm.map((x) => (
+                            <div key={x.p.id} className="gs-row lg-r lg-chanrow">
+                              <span className="lg-name">
+                                <b><i className="lg-poddot" style={{ background: x.p.color }} />{x.p.name}</b>
+                                <small>{x.g.name} · {KIND[x.g.kind].short}</small>
+                              </span>
+                              <span className="c lg-auto"><b>{KIND[x.g.kind].fmt(Number(x.g.target) || 0)}</b><small>its target</small></span>
+                              {withValue && <span />}
+                              <span className="c lg-auto"><b>{elapsed === 0 ? "—" : fmtOf(x, x.g.kind === "count" ? x.g.r1Actual : x.s.a1)}</b><small>of {KIND[x.g.kind].fmt(x.s.r1t)}</small></span>
+                              <span className="c lg-auto"><b>{r1Over ? fmtOf(x, x.g.kind === "count" ? x.g.r2Actual : x.s.a2) : "—"}</b><small>of {KIND[x.g.kind].fmt(x.s.r2t)}</small></span>
+                              <span className="c lg-auto"><b>{elapsed === 0 ? "—" : fmtOf(x, x.s.month)}</b><small>{x.s.pct != null ? `${Math.floor(Math.max(0, x.s.pct) * 100)}%` : "—"}</small></span>
+                              <span className="r lg-st"><em className={"gs-need " + x.s.cls}>{x.s.text}</em></span>
+                            </div>
+                          ))}
+                          {!rate && (
+                            <div className="gs-row lg-r lg-chanrow lg-podsum">
+                              <span className="lg-name"><b>All pods</b><small>{given >= target ? "The pods' targets cover the lead's" : `${n0(target - given)} of ${n0(target)} not given to a pod yet`}</small></span>
+                              <span className="c lg-auto"><b>{n0(given)}</b><small>of {n0(target)}</small></span>
+                              {withValue && <span />}
+                              <span className="c lg-auto"><b>{elapsed === 0 ? "—" : n0(sum("a1"))}</b><small>Review 1</small></span>
+                              <span className="c lg-auto"><b>{r1Over ? n0(sum("a2")) : "—"}</b><small>Review 2</small></span>
+                              <span className="c lg-auto"><b>{elapsed === 0 ? "—" : n0(sum("month"))}</b><small>this month</small></span>
+                              <span className="r lg-st"><Link to={`/goals-board?tab=pod&month=${month}`} className="lg-podlink">Pod goals →</Link></span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     </Fragment>
                   );
                 })}
@@ -389,6 +452,34 @@ export function LeadGoals() {
             {!withValue && canEdit && <p className="gs-hint">Value each and Revenue need a database update first: 20261120120000_lead_goal_value.</p>}
           </section>
 
+          <LeadPlans month={month} lead={{ id: sel.id, name: sel.name }} half={half} setHalf={setHalf} halfLabel={halfLabel}
+            results={saved.map((r) => {
+              const s = standing(r);
+              const done = half === "h1" ? (elapsed === 0 ? null : s.a1) : (r1Over ? s.a2 : null);
+              return { name: r.name, done, target: half === "h1" ? s.r1t : s.r2t };
+            })} />
+
+          {leadPods.length > 0 && (
+            <section className="gl-card">
+              <div className="lg-teamhead"><b>{first}'s pods</b><span>each pod's own goals, from Goals › Pod goals</span></div>
+              <div className="lg-team">
+                {leadPods.map((p) => {
+                  const ps = p.goals.map((g) => standingOf(g, p, elapsed));
+                  const good = ps.filter((s) => s.cls === "good").length;
+                  const pct = p.goals.length ? good / p.goals.length : null;
+                  return (
+                    <Link key={p.id} to={`/goals-board?tab=pod&month=${month}&pod=${p.id}`} className="lg-member lg-podrow">
+                      <span className="gl-ava sm pg-sq" style={{ background: p.color }}>{initials(p.name)}</span>
+                      <span className="lg-mname"><b>{p.name}</b><small>{p.goals.length ? `${p.goals.length} pod goal${p.goals.length === 1 ? "" : "s"} · ${good} on track` : "No pod goals yet"}</small></span>
+                      <span className="lg-bar"><i className={bandOf(pct)} style={{ width: `${Math.min(100, (pct ?? 0) * 100)}%` }} /></span>
+                      <b className={"lg-pct " + bandOf(pct)}>{p.goals.length ? `${good}/${p.goals.length}` : "—"}</b>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           <section className="gl-card">
             <div className="lg-teamhead">
               <b>{first}'s team</b><span>each member's goals, as Team goals counts them</span>
@@ -415,7 +506,8 @@ export function LeadGoals() {
             )}
           </section>
 
-          <section className="gl-card gs-sum">
+          {/* not pinned here: it would sit over the review's boxes while they're written */}
+          <section className="gl-card gs-sum still">
             <span className="gs-num"><b className="ac">{rows.length}</b><span>Key results</span></span>
             <span className="gs-num"><b>{onTrack}</b><span>On track</span></span>
             <span className="gs-num"><b>{team.filter((m) => (m[half].pct ?? 1) < 0.8).length}</b><span>To discuss</span></span>

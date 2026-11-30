@@ -1,0 +1,201 @@
+/* Ads › Tracker (ad-tracker.tsx): a sheet you fill in cell by cell. Sits on pipeline.css's .pp tokens. */
+.atk{--atk-new:oklch(0.97 0.05 95);--atk-back:oklch(0.97 0.02 250)}
+html[data-theme="dark"] .atk{--atk-new:oklch(0.32 0.05 95 / .55);--atk-back:oklch(0.3 0.04 250 / .5)}
+
+.atk-actions{display:flex;flex-wrap:wrap;gap:8px}
+.atk-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border:1px solid var(--pp-line);border-radius:10px;background:var(--pp-panel);
+  color:var(--pp-text);font:700 12.5px 'Plus Jakarta Sans',sans-serif;cursor:pointer;white-space:nowrap}
+.atk-btn:hover:not(:disabled){border-color:var(--pp-text3)}
+.atk-btn:disabled{opacity:.55;cursor:default}
+.atk-btn.on{background:var(--pp-acGrad);border-color:transparent;color:#fff;box-shadow:var(--pp-acShadow)}
+.atk-btn.danger{background:var(--pp-bad);border-color:transparent;color:#fff}
+.atk-btn.ghost{background:transparent;color:var(--pp-text2)}
+
+.atk-start{display:flex;align-items:center;gap:14px;padding:14px 18px;border-color:color-mix(in srgb,var(--pp-warn) 40%,var(--pp-line))}
+.atk-start>.msr,.atk-start>span:first-child{color:var(--pp-warn)}
+.atk-start div{flex:1;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.atk-start div span{color:var(--pp-text2)}
+
+.atk-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.atk-tile{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border:1.5px solid var(--pp-line);border-radius:14px;background:var(--pp-panel);
+  color:var(--pp-text);font:inherit;text-align:left;cursor:pointer;box-shadow:var(--pp-sh1)}
+.atk-tile:hover{border-color:var(--pp-text3)}
+.atk-tile>span{font-size:12px;font-weight:700;color:var(--pp-text2)}
+.atk-tile>b{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.atk-tile>em{font-style:normal;font-size:11.5px;color:var(--pp-text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.atk-tile.acc>b{color:var(--pp-acText)}
+.atk-tile.warn>b{color:var(--pp-warn)}
+.atk-tile.bad>b{color:var(--pp-bad)}
+.atk-tile.on{border-color:var(--pp-ac);background:color-mix(in srgb,var(--pp-ac) 7%,var(--pp-panel));box-shadow:0 0 0 4px var(--pp-acGlow)}
+
+.atk-tools{gap:8px}
+.atk-pick select{height:34px;max-width:160px;font-size:12px}
+.atk-pick.set select{border-color:var(--pp-ac);color:var(--pp-acText)}
+
+/* the sheet: header row and the first two columns stay put while it scrolls */
+.atk-card{overflow:hidden}
+.atk-scroll{overflow:auto;max-height:calc(100vh - 210px);min-height:260px;scrollbar-width:thin}
+.atk-table{border-collapse:separate;border-spacing:0;font-size:12.5px;min-width:100%}
+.atk-table th{position:sticky;top:0;z-index:2;padding:10px 10px;background:var(--pp-solid);border-bottom:1px solid var(--pp-line);text-align:left;
+  font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3);white-space:nowrap}
+/* every cell is solid (the row's tint painted over the panel colour), so the frozen
+   columns never let the cells scrolling under them show through */
+.atk-table td{--row:transparent;padding:4px 6px;border-bottom:1px solid var(--pp-line2);vertical-align:middle;white-space:nowrap;
+  background:linear-gradient(var(--row),var(--row)),var(--pp-solid)}
+.atk-table tr:hover td{--row:var(--pp-sunk2)}
+.atk-table tr.new td{--row:var(--atk-new)}
+.atk-table tr.back td{--row:var(--atk-back)}
+.atk-table th,.atk-table td{box-sizing:border-box}
+.atk-table .r{text-align:right}
+.atk-table th.atk-stick1,.atk-table th.atk-stick2{z-index:3}
+.atk-stick1{position:sticky;left:0;z-index:1}
+/* the frozen edge: a line and a shadow, so what scrolls goes under it */
+.atk-stick2{position:sticky;left:78px;z-index:1;border-right:1px solid var(--pp-line);box-shadow:4px 0 6px -4px rgba(30,20,80,.12);clip-path:inset(0 -12px 0 0)}
+html[data-theme="dark"] .atk-stick2{box-shadow:4px 0 6px -4px rgba(0,0,0,.45)}
+.atk-c-no{width:78px;min-width:78px;max-width:78px}
+.atk-c-title{min-width:240px;max-width:300px}
+.atk-c-notes{min-width:180px;max-width:260px}
+.atk-none{padding:40px !important;text-align:center;color:var(--pp-text3);white-space:normal !important}
+.atk-more{display:block;width:100%;padding:10px;border:0;border-top:1px solid var(--pp-line2);background:var(--pp-sunk);color:var(--pp-acText);font:700 12.5px 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+
+.atk-no{border:0;background:transparent;padding:4px 6px;border-radius:7px;font:700 12.5px 'Geist Mono',ui-monospace,monospace;color:var(--pp-text);cursor:pointer;white-space:nowrap}
+.atk-no:hover{background:var(--pp-acSoft);color:var(--pp-acText)}
+
+/* a cell: its value, a button for those who may change it */
+.atk-static,.atk-cellbtn{display:flex;align-items:center;gap:5px;min-height:30px;max-width:100%;min-width:0}
+.atk-cellbtn{width:100%;padding:3px 6px;border:1px solid transparent;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}
+.atk-cellbtn:hover{border-color:var(--pp-line);background:var(--pp-panel)}
+.atk-cellbtn:focus-visible{outline:2px solid var(--pp-ac);outline-offset:-1px}
+.r .atk-cellbtn,.r .atk-static,.r .atk-ro{justify-content:flex-end}
+.atk-static{padding:3px 6px}
+.atk-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.atk-val.strong{font-weight:700;max-width:280px}
+.atk-val.num,.atk-ro.num{font-variant-numeric:tabular-nums}
+.atk-c-notes .atk-val{max-width:240px;color:var(--pp-text2)}
+.atk-blank{padding:0 7px;border:1px dashed var(--pp-text3);border-radius:6px;color:var(--pp-text3);font-size:11.5px;line-height:20px;opacity:.75}
+.atk-cellbtn:hover .atk-blank{opacity:1;border-color:var(--pp-ac);color:var(--pp-acText)}
+.atk-ro{display:inline-flex;align-items:center;gap:5px;padding:3px 6px;min-height:30px}
+.atk-a{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:4px;background:var(--pp-acSoft);color:var(--pp-acText);font:800 9.5px 'Plus Jakarta Sans',sans-serif}
+.atk-input{height:30px;width:100%;min-width:130px;padding:0 8px;border:1.5px solid var(--pp-ac);border-radius:7px;background:var(--pp-solid);color:var(--pp-text);
+  font:500 12.5px 'Plus Jakarta Sans',sans-serif;outline:0;box-shadow:0 0 0 3px var(--pp-acGlow)}
+.atk-input.wide{min-width:240px}
+.atk-input.narrow{min-width:70px;width:80px;text-align:right}
+.atk-pill{padding:2px 8px;border-radius:6px;background:var(--pp-sunk2);color:var(--pp-text2);font-size:11.5px;font-weight:700}
+.atk-pill.good{background:color-mix(in srgb,var(--pp-good) 14%,transparent);color:var(--pp-good)}
+.atk-pill.warn{background:color-mix(in srgb,var(--pp-warn) 16%,transparent);color:var(--pp-warn)}
+.atk-ed b{font-weight:600;max-width:130px}
+.atk-ed.loose b{font-style:italic;color:var(--pp-text2)}
+.atk-ed.loose .pp-ava{opacity:.55}
+.atk-titlecell{display:flex;flex-direction:column;gap:1px;min-width:0}
+.atk-titleline{display:flex;align-items:center;min-width:0}
+.atk-titleline > :last-child{flex:1;min-width:0}
+/* the dot before a title: is the ad out? */
+.atk-live{flex:none;display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--pp-text3)}
+.atk-live.live{background:var(--pp-good)}
+.atk-live.waiting{background:var(--pp-warn)}
+.atk-live.stopped{background:var(--pp-bad)}
+.atk-live.done{background:transparent;box-shadow:inset 0 0 0 1.5px var(--pp-text3)}
+.atk-legend .atk-live{margin-left:0}
+.atk-tags{display:flex;align-items:center;gap:5px;padding:0 6px 3px;min-height:0}
+.atk-tags:empty{display:none}
+.atk-tag{font-style:normal;padding:0 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:.03em}
+.atk-tag.new{background:color-mix(in srgb,var(--pp-warn) 20%,transparent);color:var(--pp-warn)}
+.atk-tag.back{background:color-mix(in srgb,var(--pp-ac) 14%,transparent);color:var(--pp-acText)}
+.atk-task{border:0;cursor:pointer;font-size:10.5px;padding:1px 6px}
+.atk-type{font-style:normal;font-size:10.5px;color:var(--pp-text3);overflow:hidden;text-overflow:ellipsis}
+.atk-linkcell{display:flex;align-items:center;gap:2px}
+.atk-linkcell .atk-cellbtn{width:auto}
+.atk-open{display:inline-flex;align-items:center;gap:3px;padding:3px 6px;border-radius:7px;color:var(--pp-acText);font-weight:700;font-size:12px;text-decoration:none}
+.atk-open:hover{background:var(--pp-acSoft)}
+.atk-pen{color:var(--pp-text3);display:inline-flex}
+.atk-refs{display:flex;gap:4px;flex-wrap:nowrap}
+.atk-refs b{padding:1px 6px;border-radius:5px;background:var(--pp-sunk2);font:600 11px 'Geist Mono',ui-monospace,monospace}
+.atk-window{font-size:11.5px}
+
+.atk-legend{display:flex;flex-wrap:wrap;gap:16px;margin:-4px 2px 0;font-size:11.5px;color:var(--pp-text3)}
+.atk-legend span{display:inline-flex;align-items:center;gap:6px}
+.atk-key{width:12px;height:12px;border-radius:3px;border:1px solid var(--pp-line)}
+.atk-key.new{background:var(--atk-new)}
+.atk-key.back{background:var(--atk-back)}
+.atk-empty{padding:40px;text-align:center;color:var(--pp-text3)}
+
+/* the floating dropdown (outside .pp, so its own colours) */
+.atk-pop{position:fixed;z-index:1000;width:250px;max-height:300px;display:flex;flex-direction:column;border:1px solid rgba(30,20,80,.12);border-radius:12px;background:#fff;
+  box-shadow:0 12px 32px -8px rgba(30,20,80,.28),0 2px 6px rgba(30,20,80,.08);font:500 13px 'Plus Jakarta Sans',system-ui,sans-serif;color:#18181b;outline:0;overflow:hidden}
+.atk-pop.up{transform:translateY(-100%)}
+html[data-theme="dark"] .atk-pop{background:#1d1b27;border-color:rgba(255,255,255,.1);color:#ededf0}
+.atk-popq{margin:8px 8px 4px;height:32px;padding:0 10px;border:1px solid rgba(30,20,80,.14);border-radius:8px;background:transparent;color:inherit;font:inherit;outline:0}
+.atk-popl{overflow-y:auto;padding:4px;display:flex;flex-direction:column}
+.atk-popl button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.atk-popl button.hi{background:rgba(110,80,220,.09)}
+.atk-popl button.on{font-weight:700;color:oklch(0.48 0.19 280)}
+html[data-theme="dark"] .atk-popl button.on{color:oklch(0.82 0.11 280)}
+.atk-popnone{padding:10px;color:#85858f;font-size:12px}
+.atk-popclear{margin:0;padding:8px 12px;border:0;border-top:1px solid rgba(30,20,80,.08);background:transparent;color:#85858f;font:600 12px 'Plus Jakarta Sans',sans-serif;text-align:left;cursor:pointer}
+.atk-popclear:hover{color:oklch(0.58 0.2 25)}
+
+/* the whole row */
+.atk-drawer{display:flex;flex-direction:column;gap:2px;max-width:none;padding:0}
+.atk-dmeta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:12.5px;color:var(--pp-text2)}
+.atk-dl{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--pp-line2);font-size:13px}
+.atk-dl>span{font-size:11.5px;font-weight:700;color:var(--pp-text3);text-transform:uppercase;letter-spacing:.04em}
+.atk-dl .atk-val{max-width:100%;white-space:normal}
+.atk-noedit{display:inline-flex;align-items:center;gap:6px;font:700 13px 'Geist Mono',ui-monospace,monospace}
+.atk-noedit input{width:90px;height:30px;padding:0 8px;border:1px solid var(--pp-line, rgba(30,20,80,.14));border-radius:8px;background:transparent;color:inherit;font:inherit}
+.atk-noedit.big input{width:120px;height:36px;font-size:15px}
+.atk-dads{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:12.5px;color:var(--pp-text2)}
+.atk-dads>b{color:var(--pp-text);font-size:12px}
+.atk-dfoot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:16px;font-size:13px}
+.atk-dfoot>span{flex:1 1 220px}
+
+/* the dialogs (the modal sits outside .pp) */
+.atk-dialog{display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.5}
+.atk-dialog p{margin:0}
+.atk-dialog h3{margin:10px 0 0;font-size:14px}
+.atk-sub{color:var(--text-2, #52525b);font-size:12.5px}
+.atk-err{color:oklch(0.58 0.2 25);font-weight:600}
+.atk-file{display:flex;align-items:center;gap:10px;padding:18px;border:1.5px dashed rgba(110,80,220,.4);border-radius:12px;cursor:pointer;font-weight:700}
+.atk-file input{display:none}
+.atk-found{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.atk-found div{display:flex;flex-direction:column;padding:10px 12px;border-radius:10px;background:rgba(110,80,220,.07)}
+.atk-found b{font-size:20px}
+.atk-found span{font-size:11.5px;opacity:.75}
+.atk-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 16px}
+.atk-map label{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.2fr);align-items:center;gap:8px}
+.atk-map label>span{display:flex;flex-direction:column;line-height:1.2}
+.atk-map em{font-style:normal;font-size:11px;opacity:.65}
+.atk-map select,.atk-teampick{height:32px;padding:0 8px;border:1px solid rgba(30,20,80,.16);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12.5px}
+.atk-teampick{max-width:260px}
+.atk-notes{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+.atk-lists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.atk-lists label{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.atk-lists textarea{resize:vertical;min-height:150px;padding:8px;border:1px solid rgba(30,20,80,.16);border-radius:8px;background:transparent;color:inherit;font:12.5px/1.5 'Plus Jakarta Sans',sans-serif}
+.atk-dbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.atk-dialog .atk-btn{--pp-line:rgba(30,20,80,.14);--pp-panel:transparent;--pp-text:inherit;--pp-text3:rgba(30,20,80,.4);--pp-text2:inherit;
+  --pp-acGrad:linear-gradient(135deg,oklch(0.56 0.22 280),oklch(0.62 0.2 300));--pp-acShadow:none;--pp-bad:oklch(0.58 0.2 25)}
+
+@media (max-width:1100px){ .atk-tiles{grid-template-columns:repeat(3,minmax(0,1fr))} }
+@media (max-width:768px){
+  .atk-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .atk-scroll{max-height:none}
+  /* a phone keeps only the Ad no. frozen: the Title header scrolls with its column */
+  .atk-stick2,html[data-theme="dark"] .atk-stick2{position:static;box-shadow:none;border-right:0;clip-path:none}
+  .atk-table th.atk-stick2{left:auto}
+  .atk-stick1{border-right:1px solid var(--pp-line);box-shadow:12px 0 14px -6px rgba(30,20,80,.3);clip-path:inset(0 -24px 0 0)}
+  html[data-theme="dark"] .atk-stick1{box-shadow:12px 0 14px -6px rgba(0,0,0,.75)}
+  .atk-c-title{min-width:200px}
+  .atk-lists,.atk-found{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .atk-dl{grid-template-columns:96px minmax(0,1fr)}
+}
+
+/* Lists: Category comes from the Ads task types (Settings), and old names move onto them */
+.atk-fromtypes{display:flex;flex-direction:column;gap:6px;min-width:0}
+.atk-fromtypes ul{margin:0;padding:8px 10px;list-style:none;border:1px solid var(--border);border-radius:10px;background:var(--panel2);font-size:12.5px;line-height:1.75}
+.atk-fromtypes span{font-size:11.5px;color:var(--muted);line-height:1.4}
+.atk-fromtypes .atk-btn{align-self:flex-start}
+.atk-moves{display:flex;flex-direction:column;gap:8px}
+.atk-move{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.2fr) auto;align-items:center;gap:10px}
+.atk-move>span:first-child{font-size:13px;min-width:0;overflow-wrap:anywhere}
+.atk-move-arrow{color:var(--muted)}
+.atk-move select{height:36px;padding:0 32px 0 10px;font-size:12.5px;line-height:1}
+@media (max-width:640px){.atk-move{grid-template-columns:minmax(0,1fr) auto}.atk-move-arrow{display:none}}

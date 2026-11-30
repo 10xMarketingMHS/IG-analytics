@@ -17,6 +17,7 @@ const WHAT = [
   ["Goals", "Each person's month: what they set out to do and how far along they are"],
   ["Team", "Who's in today, rankings, leave, and the roster"],
   ["Knowledge Hub", "SOPs, brand guidelines and training, in one place"],
+  ["Ideas & Strategy", "A plan for each purpose: the problem, the solution and the steps, plus the team's ideas"],
 ];
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", {

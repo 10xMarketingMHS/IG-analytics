@@ -28,7 +28,11 @@ type AdRow = {
   stage: "pending" | "done" | "published"; adRefs: string[]; ads: ({ id: string; ref: string } & AdResults)[];
   results: (AdResults & { spend: number | null }) | null; window: string | null;
 };
-type Data = { from: string | null; to: string | null; today: string; teams: { id: string; name: string }[]; ads: AdRow[]; editors: Summary[]; byTeam: Summary[] };
+type Data = {
+  from: string | null; to: string | null; today: string; teams: { id: string; name: string }[]; ads: AdRow[]; editors: Summary[]; byTeam: Summary[];
+  // counted from the Ads tracker (its rows, the sheet's brought in too): the totals come ready, and every ad is on the Tracker
+  tracker?: boolean; totals?: { ads: number; published: number; leads: number; conversions: number; spend: number };
+};
 
 type Preset = "month" | "last" | "30" | "all" | "custom";
 const PRESETS: [Preset, string][] = [["month", "This month"], ["last", "Last month"], ["30", "Last 30 days"], ["all", "All time"], ["custom", "Custom"]];
@@ -67,6 +71,7 @@ export function AdsPerformancePage() {
   const openTask = (id: string) => navigate("/tasks", { state: { openTask: id } });
 
   const totals = useMemo(() => {
+    if (data?.totals) return data.totals;
     const rows = data?.ads ?? [];
     const sum = (k: "leads" | "conversions" | "spend") => rows.reduce((s, r) => s + (r.results?.[k] ?? 0), 0);
     return { ads: rows.length, published: rows.filter((r) => r.stage === "published").length, leads: sum("leads"), conversions: sum("conversions"), spend: sum("spend") };
@@ -78,7 +83,9 @@ export function AdsPerformancePage() {
       <div className="pp-top">
         <div className="pp-title">
           <h1>Ads performance</h1>
-          <span>Every ad set in the dates you pick, with its results so far: from Animus for VSL, typed in for the other teams.</span>
+          <span>{data?.tracker
+            ? "How each editor and team is doing, counted from the Ads tracker — the ads dated in the range you pick, like the sheet's Editor Performance tab."
+            : "Every ad set in the dates you pick, with its results so far: from Animus for VSL, typed in for the other teams."}</span>
         </div>
         <span className="pp-grow" />
         <div className="pp-seg" role="group" aria-label="Dates">
@@ -91,8 +98,8 @@ export function AdsPerformancePage() {
           <label>To<input type="date" value={custom.to} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} /></label>
         </div>
       )}
-      <div className="ap-chips" role="group" aria-label="Team">
-        {[{ id: "all", name: "All teams" }, ...(data?.teams ?? [])].map((t) => (
+      <div className="ap-chips" role="group" aria-label="Ad brand">
+        {[{ id: "all", name: "All ad brands" }, ...(data?.teams ?? [])].map((t) => (
           <button key={t.id} type="button" className={team === t.id ? "on" : ""} aria-pressed={team === t.id} onClick={() => setTeam(t.id)}>{t.name}</button>
         ))}
       </div>
@@ -107,8 +114,14 @@ export function AdsPerformancePage() {
           </div>
 
           <SummaryTable title="Editors" who="Editor" rows={data.editors} />
-          <SummaryTable title="Teams" who="Team" rows={data.byTeam} />
+          <SummaryTable title="Ad brands" who="Ad brand" rows={data.byTeam} />
 
+          {data.tracker ? (
+            <section className="pp-card ap-card ap-totracker">
+              <span>Every ad, with its details and results, is on the Tracker{lead?.allowed ? " — fill them in there" : ""}.</span>
+              <button type="button" className="sch-btn" onClick={() => navigate("/ad-tracker")}>Open the Tracker</button>
+            </section>
+          ) : (
           <section className="pp-card ap-card">
             <div className="ap-head">
               <b>Every ad</b><span className="ap-count">{data.ads.length}</span>
@@ -122,7 +135,7 @@ export function AdsPerformancePage() {
             </div>
             {fill ? <FillIn rows={data.ads} onSaved={load} /> : (
               <div className="pp-scroll"><div className="ap-grid ap-ads">
-                <div className="pp-th"><span>Ad</span><span>Editor</span><span>Team</span><span>Set on</span><span>Ads</span>
+                <div className="pp-th"><span>Ad</span><span>Editor</span><span>Ad brand</span><span>Set on</span><span>Ads</span>
                   <span className="r">Hook</span><span className="r">Hold</span><span className="r">Leads</span><span className="r">Conv.</span><span className="r">ROAS</span>
                   <span>Status</span><span>Published</span><span>Window</span></div>
                 {data.ads.length === 0 && <div className="ap-empty">No Ad tasks were set in these dates.</div>}
@@ -151,6 +164,7 @@ export function AdsPerformancePage() {
               </div></div>
             )}
           </section>
+          )}
         </>
       )}
     </section>

@@ -328,6 +328,11 @@ html:not([data-theme="dark"]) .gl-stars button{color:rgba(30,20,80,.18)}
 .gs-row b.r{font:600 12.5px 'Geist Mono',monospace;white-space:nowrap}
 .gs-split{font:500 12px 'Geist Mono',monospace;color:var(--gl-text3);white-space:nowrap}
 .gs-hint{margin:0;padding:10px 18px;border-top:1px solid var(--gl-line2);font-size:12px;color:var(--gl-text3);text-wrap:pretty}
+/* Settings › Tasks & time › Who does what: the other kinds' types, hidden */
+.gs-kinds{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--gl-line2);font-size:12.5px;color:var(--gl-text2)}
+.gs-kinds>span{flex:1 1 260px}
+.gs-kinds a{font-size:12px;font-weight:700;color:var(--gl-acText,var(--gl-text2));text-decoration:none}
+.gs-kinds a:hover{text-decoration:underline}
 .gs-sum{position:sticky;bottom:12px;z-index:2;display:flex;align-items:center;gap:14px 22px;flex-wrap:wrap;padding:14px 18px;background:var(--gl-solid)}
 .gs-num{display:flex;flex-direction:column;line-height:1.15}
 .gs-num b{font-size:20px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -395,6 +400,7 @@ html:not([data-theme="dark"]) .gl-stars button{color:rgba(30,20,80,.18)}
 .gs-need.warn{color:var(--gl-warn)}
 .gs-need.good{color:var(--gl-good)}
 .gs-need.over{color:var(--gl-rev)}
+.gs-need.bad{color:var(--gl-bad)}
 /* Set goals: the type's brand need under its name */
 .gs-typecell{min-width:0;display:flex;flex-direction:column;gap:1px}
 .gs-need{font-size:11px}
@@ -443,6 +449,8 @@ select.lg-in{font:600 12px 'Plus Jakarta Sans',sans-serif;text-align:left}
 .lg-x{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--gl-text3);cursor:pointer}
 .lg-x:hover{background:var(--gl-badSoft);color:var(--gl-bad)}
 .lg-add{background:var(--gl-sunk)}
+/* Pod goals' add row: "counted how" takes the room of Review 1, Review 2 and Month */
+.lg-add .lg-kind{grid-column:span 3;max-width:300px}
 .lg-empty{flex-direction:column;gap:10px;min-height:90px}
 .lg-sugg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 18px 10px;border-top:1px solid var(--gl-line2)}
 .lg-sugg small{font-size:11.5px;font-weight:700;color:var(--gl-text3)}
@@ -466,7 +474,7 @@ select.lg-in{font:600 12px 'Plus Jakarta Sans',sans-serif;text-align:left}
 .gl-disc-n small{font-size:10px;font-weight:600;color:var(--gl-text3);white-space:nowrap}
 
 /* Lead goals › Followers: new followers, and channel by channel */
-.lg-chan{align-self:flex-start;padding:0;border:0;background:transparent;color:var(--gl-acText);font:700 10.5px 'Plus Jakarta Sans',sans-serif;cursor:pointer;white-space:nowrap}
+.lg-chan{align-self:flex-start;max-width:100%;padding:0;border:0;background:transparent;color:var(--gl-acText);font:700 10.5px/1.35 'Plus Jakarta Sans',sans-serif;text-align:left;cursor:pointer;white-space:normal}
 .lg-chan:hover{text-decoration:underline}
 .lg-chans{background:var(--gl-sunk)}
 .lg-chanrow{padding-top:6px;padding-bottom:6px}
@@ -486,3 +494,136 @@ select.lg-in{font:600 12px 'Plus Jakarta Sans',sans-serif;text-align:left}
 .gs-row.sub>.gs-typecell::before{content:"";position:absolute;left:4px;top:.75em;width:9px;border-top:1.5px solid var(--gl-line)}
 .gs-fold{align-self:flex-start;padding:0;border:0;background:transparent;color:var(--gl-acText);font:700 10.5px 'Plus Jakarta Sans',sans-serif;cursor:pointer;white-space:nowrap}
 .gs-fold:hover{text-decoration:underline}
+
+/* Tactical review (goals-tactical.tsx): Write review beside each goal not
+   achieved, the form under it, and the strip above the goals. */
+.gl-btn.sm.pri{color:#fff}
+.gl-stcell{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.gl-table.tac .gl-th,.gl-table.tac .gl-tr{grid-template-columns:1.4fr .55fr .6fr .55fr .6fr 1.2fr 1.8fr}
+.gl-table.adj.tac{min-width:840px}
+.gl-table.adj.tac .gl-th,.gl-table.adj.tac .gl-tr{grid-template-columns:1.3fr .5fr .5fr .6fr .7fr .7fr 1.2fr 1.8fr}
+.gl-tacbtn{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 8px;border:1px solid oklch(0.55 0.2 25 / .35);border-radius:7px;background:transparent;
+  color:var(--gl-bad);font:inherit;font-size:11.5px;font-weight:700;white-space:nowrap;cursor:pointer}
+.gl-tacbtn:hover,.gl-tacbtn.on{background:var(--gl-badSoft)}
+.gl-tacbtn.done{border-color:transparent;background:var(--gl-goodSoft);color:var(--gl-good)}
+.gl-tacbtn.done:hover,.gl-tacbtn.done.on{border-color:oklch(0.52 0.14 155 / .4)}
+.gl-tacbtn.ghost{height:30px;border-color:var(--gl-line);color:var(--gl-text2)}
+.gl-tacbtn.ghost:hover,.gl-tacbtn.ghost.on{background:var(--gl-hover);border-color:var(--gl-text3)}
+.gl-tacstrip{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;margin:0 18px 12px;padding:11px 14px;border:1px solid oklch(0.55 0.2 25 / .22);border-radius:12px;background:var(--gl-badSoft)}
+.gl-tacstrip.done{border-color:oklch(0.52 0.14 155 / .25);background:var(--gl-goodSoft)}
+.gl-tacstrip.nudge{border-color:var(--gl-line);background:var(--gl-acSoft)}
+.gl-tacic{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--gl-solid);color:var(--gl-bad)}
+.gl-tacstrip.done .gl-tacic{color:var(--gl-good)}
+.gl-tacstrip.nudge .gl-tacic{color:var(--gl-acText)}
+.gl-tactx{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 280px;font-size:12.5px;color:var(--gl-text2)}
+.gl-tactx>b{font-size:13px;color:var(--gl-text)}
+.gl-tacreply{margin-top:3px;color:var(--gl-text)}
+.gl-tac{margin:2px 12px 10px;padding:12px 14px;border:1px solid var(--gl-line);border-radius:12px;background:var(--gl-solid);box-shadow:var(--gl-sh1)}
+.gl-tachd{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-bottom:9px;font-size:13px}
+.gl-tachd em{font-style:normal;font-weight:700;color:var(--gl-bad)}
+.gl-tacgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.gl-tacf{display:flex;flex-direction:column;gap:5px;min-width:0}
+.gl-tacf>span{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gl-text3)}
+.gl-tacf textarea{width:100%;min-height:78px;padding:8px 10px;border:1px solid var(--gl-line);border-radius:9px;background:var(--gl-sunk);color:var(--gl-text);
+  font:inherit;font-size:12.5px;line-height:1.45;resize:vertical}
+.gl-tacf textarea:focus{outline:none;border-color:var(--gl-ac);box-shadow:0 0 0 3px var(--gl-acGlow);background:var(--gl-solid)}
+.gl-tacf textarea[readonly]{background:transparent}
+.gl-tacfoot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}
+.gl-tacfoot .gl-btn.danger{align-self:center}
+@media (max-width:760px){.gl-tacgrid{grid-template-columns:1fr}}
+/* by when the action plan is done (optional) */
+.gl-tacdue{display:flex;align-items:center;gap:8px;align-self:center}
+.gl-tacdue>span{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gl-text3)}
+.gl-tacdue>b{font-size:13px}
+.gl-tacdue input{height:32px;padding:0 8px;border:1px solid var(--gl-line);border-radius:8px;background:var(--gl-sunk);color:var(--gl-text);font:600 12.5px 'Plus Jakarta Sans',sans-serif;outline:none}
+.gl-tacdue input:focus{border-color:var(--gl-ac);box-shadow:0 0 0 3px var(--gl-acGlow);background:var(--gl-solid)}
+
+/* Goals › Pod goals (goals-pod.tsx): a pod's mark is a rounded square in its own colour */
+.gl-ava.pg-sq{border-radius:10px}
+.pg-warn{color:var(--gl-warn)!important}
+.pg-lead{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--gl-acSoft);color:var(--gl-acText);font-style:normal;font-size:10px;font-weight:800;vertical-align:1px}
+
+/* Set goals: a goal outside someone's work (their pod's kinds, or their own), to clear or move */
+.gs-row.out{background:color-mix(in srgb,var(--gl-bad) 7%,transparent);box-shadow:inset 3px 0 0 var(--gl-bad)}
+.gs-outnote{display:block;font-size:11px;font-weight:700;color:var(--gl-bad)}
+.gs-outtag{display:block;font-size:11px;font-weight:700;color:var(--gl-bad)}
+.pg-fix{padding:0;border:0;background:transparent;color:var(--gl-acText);font:inherit;font-weight:800;text-decoration:underline;cursor:pointer}
+
+/* Lead goals: each key result's pods (Goals › Pod goals) */
+.lg-podbtn{margin-top:2px}
+.lg-poddot{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:3px;vertical-align:0}
+.lg-podsum{background:color-mix(in srgb,var(--gl-ac) 5%,transparent)}
+.lg-podlink{font-size:12px;font-weight:700;color:var(--gl-acText);text-decoration:none}
+.lg-podlink:hover{text-decoration:underline}
+a.lg-podrow{color:inherit;text-decoration:none}
+a.lg-podrow:hover b{color:var(--gl-acText)}
+
+/* Lead and Pod goals: a long note under a goal's name ends in … rather than running into the next column */
+.lg-name small{overflow:hidden;text-overflow:ellipsis}
+.lg-name small.pg-warn{white-space:normal}
+
+/* Lead goals: the Team Lead's review (goals-lead-plans.tsx) — each key result short of
+   target gets Problem / Solution / Action plan like the deviation form (.gl-tacf); on-target
+   key results and effort rows get one line: name, action plan, date */
+.lgp{display:flex;flex-direction:column;container-type:inline-size}
+.gs-sum.still{position:static}
+.lgp-head{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 16px;padding:16px 18px 14px;border-bottom:1px solid var(--gl-line)}
+.lgp-htx{display:flex;flex-direction:column;gap:3px;flex:1 1 320px;min-width:0}
+.lgp-htx>b{font-size:15px;font-weight:800}
+.lgp-htx>span{font-size:12.5px;line-height:1.5;color:var(--gl-text3)}
+.lgp-hside{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-left:auto}
+.lgp-pill{flex:none;padding:4px 10px;border-radius:999px;font-style:normal;font-size:11.5px;font-weight:800;white-space:nowrap}
+.lgp-pill.bad{background:var(--gl-badSoft);color:var(--gl-bad)}
+.lgp-pill.good{background:var(--gl-goodSoft);color:var(--gl-good)}
+.lgp-body{display:flex;flex-direction:column;gap:10px;padding:4px 18px 18px}
+.lgp-sec{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-top:12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gl-text3)}
+.lgp-sec>i{font-style:normal;padding:1px 7px;border-radius:999px;background:var(--gl-badSoft);color:var(--gl-bad);letter-spacing:0}
+.lgp-sec>span{font-weight:600;letter-spacing:0;text-transform:none;font-size:11.5px}
+.lgp-none{padding:12px 14px;border:1px dashed var(--gl-line);border-radius:12px;font-size:12.5px;color:var(--gl-text3)}
+/* a key result short of target: a red edge until all three are written */
+/* wide: name + tag beside the date, the three boxes under them; narrow: stacked, date last */
+.lgp-kr{display:grid;grid-template-columns:minmax(0,1fr) 150px;grid-template-areas:"head due" "three three";align-items:end;gap:12px 16px;
+  padding:14px 16px;border:1px solid var(--gl-line);border-left:3px solid var(--gl-bad);border-radius:14px;background:var(--gl-solid)}
+.lgp-kr.ok{border-left-color:var(--gl-good)}
+.lgp-krhead{grid-area:head;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.lgp-kr>.lgp-due{grid-area:due}
+.lgp-kr>.lgp-three{grid-area:three}
+.lgp-tag{flex:none;padding:2px 8px;border-radius:7px;font-style:normal;font-size:11px;font-weight:800;white-space:nowrap}
+.lgp-tag.bad{background:var(--gl-badSoft);color:var(--gl-bad)}
+.lgp-tag.good{background:var(--gl-goodSoft);color:var(--gl-good)}
+.lgp-name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lgp-name b{font-size:13.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lgp-name small{font-size:11.5px;color:var(--gl-text3)}
+.lgp-name small em{font-style:normal;font-weight:700;color:var(--gl-bad)}
+.lgp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.lgp-three .gl-tacf textarea{min-height:84px}
+.lgp-due{display:flex;flex-direction:column;gap:4px;width:150px;flex:none}
+.lgp-due>span{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gl-text3)}
+.lgp-due>b{font-size:13px;font-weight:700;line-height:32px}
+.lgp-due.bare>b{text-align:right}
+.lgp-due .lg-in{font:600 12.5px 'Plus Jakarta Sans',sans-serif}
+/* one line: on-target key results and effort rows */
+.lgp-lines{display:flex;flex-direction:column;border:1px solid var(--gl-line);border-radius:14px;background:var(--gl-solid);overflow:hidden}
+.lgp-line{display:grid;grid-template-columns:minmax(140px,220px) minmax(0,1fr) 150px;align-items:center;gap:12px;padding:9px 14px}
+.lgp-line+.lgp-line{border-top:1px solid var(--gl-line2)}
+.lgp-line .lgp-in{height:34px;padding:0 10px;font:500 13px 'Plus Jakarta Sans',sans-serif;text-align:left}
+.lgp-line .lgp-in::placeholder{color:var(--gl-text3)}
+.lgp-read{margin:0;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.lgp-read.none{color:var(--gl-text3)}
+.lgp-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:12px 18px;border-top:1px solid var(--gl-line)}
+/* by the card's own width (it sits beside the leads list on smaller screens) */
+@container (max-width:720px){
+  .lgp-three{grid-template-columns:minmax(0,1fr)}
+  .lgp-kr{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "three" "due"}
+  .lgp-kr>.lgp-due{width:180px}
+  .lgp-line{grid-template-columns:minmax(0,1fr) 140px;grid-template-areas:"name due" "plan plan";gap:6px 12px;padding:10px 14px}
+  .lgp-line>.lgp-name{grid-area:name}
+  .lgp-line>.lgp-due{grid-area:due;width:140px}
+  .lgp-line>.lgp-in,.lgp-line>.lgp-read{grid-area:plan}
+}
+@container (max-width:460px){
+  .lgp-head,.lgp-foot{padding-left:14px;padding-right:14px}
+  .lgp-body{padding:4px 14px 16px}
+  .lgp-hside{margin-left:0}
+  .lgp-kr{padding:12px 12px 12px 13px}
+}

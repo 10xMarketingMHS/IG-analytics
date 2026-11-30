@@ -38,7 +38,18 @@ type GoalsResp = {
 // Job counts typed but not saved, per person.
 type Draft = Record<string, string>;
 
+// someone's channels this month (their pod's, and any they work on elsewhere, in Pods) and what
+// they ask for in Brand goals: social, the Social and schedule types their channels ask for; ads,
+// the Ads types their ad brands ask for. bare: none of those has brand goals yet
+// need: the most of each type they should be given, and which of their places ask for it
+type Need = Record<string, { n: number; from: string[] }>;
+type ChanPart = { names: string[]; need: Need; bare: boolean };
+type PodOf = { id?: string; name: string; kinds: string[] | null };
+type Chan = { names: string[]; social: ChanPart; ads: ChanPart };
 const CAT: Record<string, string> = { social: "Social", ad: "Ads", service: "Service", project: "Project" };
+// does a type fit these kinds of work (null: every kind; a type with no kind always fits)
+const fitsKinds = (kinds: string[] | null, r: Row) => !kinds || !r.category || kinds.includes(r.category);
+const andList = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`);
 const ymOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const sv = (d: ReactNode, size = 16) => (
@@ -97,11 +108,21 @@ export function SetGoals() {
   const [need, setNeed] = useState<Record<string, number>>({});
   // who had goals last month, to start this one from
   const [copyFrom, setCopyFrom] = useState<string[]>([]);
+  // each person's pod this month and its kinds of work (Pods)
+  const [podOf, setPodOf] = useState<Record<string, PodOf>>({});
+  // each person's channels this month (Pods) and the types those channels ask for (Brand goals),
+  // and which types are schedules (their need comes from the brands' other types)
+  const [chanOf, setChanOf] = useState<Record<string, Chan>>({});
+  // what each pod's own channels need together, so its people together aren't given past it
+  const [podNeed, setPodNeed] = useState<Record<string, Need>>({});
+  const [scheduleTypes, setScheduleTypes] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
   // a main type's sub-types fold under its row (Settings › Tasks & time)
   const { contentFormats } = useContentFormats();
   const folds = useFolds();
+  // whose other kinds of work are showing (Settings › Tasks & time › Who does what)
+  const [showAllFor, setShowAllFor] = useState<string | null>(null);
 
   // Everyone's goals and capacity for the month, in one request.
   const [loadError, setLoadError] = useState(false);
@@ -114,12 +135,19 @@ export function SetGoals() {
     setDrafts({});
     setLoadError(false);
     const want = new Set(ids.split(","));
-    api<{ people: Record<string, GoalsResp>; brandNeed?: Record<string, number>; copyFrom?: string[] }>(`/goals/set-all?month=${month}-01`)
+    api<{
+      people: Record<string, GoalsResp>; brandNeed?: Record<string, number>; copyFrom?: string[]; podOf?: Record<string, PodOf>;
+      chanOf?: Record<string, Chan>; podNeed?: Record<string, Need>; scheduleTypes?: string[];
+    }>(`/goals/set-all?month=${month}-01`)
       .then((d) => {
         if (!live) return;
         setData(Object.fromEntries(Object.entries(d.people).filter(([id]) => want.has(id))));
         setNeed(d.brandNeed ?? {});
         setCopyFrom(d.copyFrom ?? []);
+        setPodOf(d.podOf ?? {});
+        setChanOf(d.chanOf ?? {});
+        setPodNeed(d.podNeed ?? {});
+        setScheduleTypes(d.scheduleTypes ?? []);
       })
       .catch(() => { if (live) setLoadError(true); });
     return () => { live = false; };
@@ -157,6 +185,45 @@ export function SetGoals() {
   const leftOut = people.filter((p) => data[p.id] && !countsInTaskScore(p) && !hasGoals(p.id));
   if (!loaded.length) return <div className="gl-card gl-empty">No team members to set goals for yet.</div>;
 
+  // the kinds of work someone does: their pod's (Pods), narrowed by their own (Who does what)
+  const kindsFor = (p: Editor) => {
+    const own = p.work_kinds ?? null, pod = podOf[p.id], podKinds = pod?.kinds ?? null;
+    return { kinds: own && podKinds ? own.filter((k) => podKinds.includes(k)) : own ?? podKinds, podName: pod?.name ?? null, podKinds };
+  };
+  // the Social, Ads and schedule types are per brand: someone in a pod gets only the ones their
+  // channels and ad brands ask for in Brand goals (other Service and Project work is everyone's)
+  const schedules = new Set(scheduleTypes);
+  const perBrand = (r: Row) => r.category === "social" || r.category === "ad" || schedules.has(r.contentFormatId);
+  const partOf = (ch: Chan, r: Row) => (r.category === "ad" ? ch.ads : ch.social);
+  const fitsFor = (p: Editor) => {
+    const k = kindsFor(p).kinds, ch = chanOf[p.id];
+    return (r: Row) => {
+      if (!fitsKinds(k, r)) return false;
+      if (!perBrand(r) || !ch) return true;
+      return r.contentFormatId in partOf(ch, r).need;
+    };
+  };
+  const jobsOf = (p: Editor, cf: string) => Number((drafts[p.id] ?? draftOf(data[p.id]))[cf] || 0);
+  // a goal on one of their channels' types, but past what those channels need: theirs alone,
+  // or their pod's people together past what the pod's channels need (null: within it)
+  const overOf = (p: Editor, r: Row): string | null => {
+    const ch = chanOf[p.id], cf = r.contentFormatId, mine = jobsOf(p, cf);
+    if (!ch || !perBrand(r) || mine <= 0) return null;
+    const need = partOf(ch, r).need[cf];
+    if (!need) return null; // not one of their channels' types: the other note says so
+    if (mine > need.n) return `${mine - need.n} more than ${andList(need.from)} ${need.from.length === 1 ? "needs" : "need"} · lower it`;
+    const pod = podOf[p.id], pn = pod?.id ? podNeed[pod.id]?.[cf] : undefined;
+    if (pod?.id && pn) {
+      const all = loaded.filter((x) => countsInTaskScore(x) && podOf[x.id]?.id === pod.id).reduce((t, x) => t + jobsOf(x, cf), 0);
+      if (all > pn.n) return `${pod.name}'s people together have ${all - pn.n} more than it needs · lower someone's`;
+    }
+    return null;
+  };
+  // how many of someone's goals (as typed) need fixing: outside their work, or past what's needed
+  const outsideOf = (p: Editor) => {
+    const f = fitsFor(p);
+    return data[p.id].rows.filter((r) => jobsOf(p, r.contentFormatId) > 0 && (!f(r) || overOf(p, r))).length;
+  };
   const sel = loaded.find((p) => p.id === selId) ?? loaded[0];
   const sd = data[sel.id];
   const dr = drafts[sel.id] ?? draftOf(sd);
@@ -170,6 +237,53 @@ export function SetGoals() {
   const setJobs = (id: string, v: string) => setDrafts((s) => ({ ...s, [sel.id]: { ...(s[sel.id] ?? draftOf(sd)), [id]: v } }));
   // how many of a type the whole team's goals give out, as typed (unsaved too)
   const givenOf = (cf: string) => loaded.filter(countsInTaskScore).reduce((n, p) => n + Number((drafts[p.id] ?? draftOf(data[p.id]))[cf] || 0), 0);
+  // For someone on channels: what their own channels need of these types (Brand goals), and what
+  // the people on those same channels are given (as typed) — not every brand's and everyone's
+  const ownNeed = (ids: string[], r: Row) => {
+    const ch = chanOf[sel.id];
+    if (!ch) return null;
+    let n = 0, given = 0;
+    const from: string[] = [];
+    for (const i of ids) {
+      const nd = partOf(ch, r).need[i];
+      if (!nd) continue;
+      n += nd.n;
+      for (const f of nd.from) if (!from.includes(f)) from.push(f);
+      given += loaded.filter(countsInTaskScore).reduce((t, x) => {
+        const nx = chanOf[x.id] ? partOf(chanOf[x.id], r).need[i] : undefined;
+        return t + (nx && nx.from.some((f) => nd.from.includes(f)) ? jobsOf(x, i) : 0);
+      }, 0);
+    }
+    const order = partOf(ch, r).names; // their channels in one order, whichever type named them first
+    from.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    return { n, given, from };
+  };
+  // Settings › Tasks & time › Who does what: only the types of the kinds of work they do,
+  // and any type they already have jobs on (saved or typed; a 0 isn't a goal). "Show them" brings the rest.
+  const { kinds, podName, podKinds } = kindsFor(sel);
+  // their channels and ad brands (Pods); none when they're in no pod
+  const chan = chanOf[sel.id] ?? null;
+  const fits = fitsFor(sel);
+  // goals to fix, shown in red: outside their work (their pod's kinds, their own, or what their
+  // channels ask for), or past what their channels need
+  const outIds = new Set(c.rows.filter((x) => Number(dr[x.r.contentFormatId] || 0) > 0 && (!fits(x.r) || overOf(sel, x.r))).map((x) => x.r.contentFormatId));
+  const outWhy = (r: Row) => {
+    if (fits(r)) return overOf(sel, r) ?? "";
+    if (!fitsKinds(kinds, r)) return podKinds && r.category && !podKinds.includes(r.category) ? `Not ${podName}'s work · clear it or move it` : `Not ${first}'s kind of work · clear it or move it`;
+    const part = chan && partOf(chan, r), whose = podName ?? `${first}'s pod`;
+    if (!part || !part.names.length) return r.category === "ad" ? `${whose} has no ad brand · clear it or move it` : `${whose} has no channel · clear it or move it`;
+    if (part.bare) return `${andList(part.names)} ${part.names.length === 1 ? "has" : "have"} no brand goals yet · set them in Brand goals, or clear it`;
+    return `${andList(part.names)} ${part.names.length === 1 ? "doesn't" : "don't"} ask for it · clear it or move it`;
+  };
+  const parentOf = (id: string) => contentFormats?.find((f) => f.id === id)?.parent_id ?? null;
+  const keep = new Set(c.rows.filter((x) => fits(x.r) || (x.r.jc ?? 0) > 0 || Number(dr[x.r.contentFormatId] || 0) > 0).map((x) => x.r.contentFormatId));
+  for (const x of c.rows) { const p = parentOf(x.r.contentFormatId); if (p && keep.has(x.r.contentFormatId)) keep.add(p); } // a sub-type keeps its main type
+  const showAll = showAllFor === sel.id;
+  const hiddenN = c.rows.filter((x) => !keep.has(x.r.contentFormatId)).length;
+  const shownRows = showAll ? c.rows : c.rows.filter((x) => keep.has(x.r.contentFormatId));
+  const kindWords = (kinds && kinds.length ? andList(kinds.map((k) => CAT[k] ?? k)) : "no goal work") + (podKinds ? ` (${podName})` : "");
+  // "does Social, Service and Project (Pod A) and works on Doctor Farmer"
+  const doesWords = [kinds ? `does ${kindWords}` : "", chan ? `works on ${andList(chan.names)}` : ""].filter(Boolean).join(" and ");
 
   async function save() {
     if (!dirty) return;
@@ -248,6 +362,7 @@ export function SetGoals() {
                   <span>
                     <b>{p.name}<PositionMark designation={p.designation} /></b>
                     <small>{unsaved.includes(p.id) ? "Unsaved · " : ""}{!countsInTaskScore(p) ? "Exempt · clear their goals · " : ""}{fmtHours(pc.plan)} of {fmtHours(pc.capH)}</small>
+                    {outsideOf(p) > 0 && <small className="gs-outtag">{outsideOf(p)} goal{outsideOf(p) === 1 ? "" : "s"} to fix</small>}
                   </span>
                   <em className={"gs-u " + pb.cls}>{Math.floor(pc.util * 100)}%</em>
                 </button>
@@ -290,7 +405,7 @@ export function SetGoals() {
                 <div className="gs-row gs-th"><span>Task type</span><span className="c">Jobs</span><span className="c">Hrs / job</span><span className="r">Hours</span><span className="r">R1 · R2</span></div>
                 {c.rows.length === 0 ? (
                   <div className="gl-empty">No task types yet — add them in Settings · Tasks & time.</div>
-                ) : groupTypes(c.rows, (x) => x.r.contentFormatId, (id) => contentFormats?.find((f) => f.id === id)?.parent_id).flatMap((grp) => {
+                ) : groupTypes(shownRows, (x) => x.r.contentFormatId, (id) => contentFormats?.find((f) => f.id === id)?.parent_id).flatMap((grp) => {
                   const id = grp.main.r.contentFormatId, open = folds.isOpen(id);
                   // A main type with sub-types is only a heading: its row adds them up, and they take
                   // the jobs. A goal saved on it from before keeps its box until it's cleared, so it
@@ -306,8 +421,9 @@ export function SetGoals() {
                   // what the brands need of it; on a main type's row, of its sub-types too
                   const needIds = [x.r.contentFormatId, ...subs.map((s) => s.r.contentFormatId)];
                   const needAll = needIds.reduce((n, i) => n + Math.max(0, need[i] ?? 0), 0);
+                  const out = outIds.has(x.r.contentFormatId) || (isMain && subs.some((s) => outIds.has(s.r.contentFormatId)));
                   return (
-                  <div className={"gs-row" + (x.jobs || subJobs ? "" : " none") + (isMain ? "" : " sub")} key={x.r.contentFormatId}>
+                  <div className={"gs-row" + (x.jobs || subJobs ? "" : " none") + (isMain ? "" : " sub") + (out ? " out" : "")} key={x.r.contentFormatId}>
                     <span className="gs-typecell">
                       <span className="gs-type"><b>{x.r.icon} {x.r.name}</b><small>{x.r.category ? CAT[x.r.category] ?? x.r.category : ""}</small></span>
                       {subs.length > 0 && (
@@ -315,10 +431,23 @@ export function SetGoals() {
                           {kindsWord(subs.length)}{!sum && subJobs ? ` · ${subJobs} job${subJobs === 1 ? "" : "s"}${subHrs ? ` · ${fmtHours(subHrs)}` : ""}` : ""} {open ? "▴" : "▾"}
                         </button>
                       )}
-                      {needAll > 0 && (() => {
+                      {(() => {
+                        // on channels: their own channels' need (all given is green; past it is red)
+                        if (chan && perBrand(x.r)) {
+                          const own = ownNeed(needIds, x.r);
+                          if (!own || own.n <= 0) return null;
+                          const g = giveWords(own.n, own.given);
+                          return (
+                            <small className={"gs-need " + (g.cls === "over" ? "bad" : g.cls)} title={`From Goals › Brand goals: what ${andList(own.from)} ${own.from.length === 1 ? "needs" : "need"} of it this month, and what the goals of the people on ${own.from.length === 1 ? "it" : "them"} give out`}>
+                              {andList(own.from)} {own.from.length === 1 ? "needs" : "need"} {own.n} · {g.text}
+                            </small>
+                          );
+                        }
+                        if (needAll <= 0) return null;
                         const g = giveWords(needAll, needIds.reduce((n, i) => n + givenOf(i), 0));
                         return <small className={"gs-need " + g.cls} title="From Goals › Brand goals: what the brands need of it this month, and how much the team's goals give out">Brands need {needAll} · {g.text}</small>;
                       })()}
+                      {out && <small className="gs-outnote">{outIds.has(x.r.contentFormatId) ? outWhy(x.r) : `${subs.filter((s) => outIds.has(s.r.contentFormatId)).length} sub-type goal${subs.filter((s) => outIds.has(s.r.contentFormatId)).length === 1 ? "" : "s"} to fix`}</small>}
                       {isMain && hasOld && <small className="gs-need warn" title="It has sub-types now, so it's only a heading. Clear this goal and give the jobs to its sub-types.">Goal from before its sub-types · clear it and use them</small>}
                     </span>
                     {sum ? <b className="c gb-done" title="Added up from its sub-types">{subJobs || "—"}</b> : (
@@ -349,9 +478,20 @@ export function SetGoals() {
                 })}
               </div>
             </div>
+            {(kinds || chan) && (hiddenN > 0 || showAll) && (
+              <div className="gs-kinds">
+                <span>{showAll
+                  ? `Showing every type. ${first} ${doesWords}.`
+                  : `${hiddenN} type${hiddenN === 1 ? "" : "s"} hidden: ${first} ${doesWords}.`}</span>
+                <button type="button" className="gl-btn sm" onClick={() => setShowAllFor(showAll ? null : sel.id)}>{showAll ? "Show only theirs" : "Show them"}</button>
+                {kinds && <Link to="/settings?s=tasks&t=people">Change in Settings › Tasks &amp; time</Link>}
+                {chan && <Link to={`/pods?month=${month}`}>Channels in Pods</Link>}
+              </div>
+            )}
             <p className="gs-hint">
               Leave Jobs blank when there's no goal for that type. Hrs / job is each type's time from Settings › Tasks &amp; time. R1 · R2 splits
-              the target across the two reviews. "Brands need" comes from Brand goals: how much of it is still to give out to the team.
+              the target across the two reviews. The green and orange line comes from Brand goals: for someone in a pod, what their own
+              channels need of it and what the people on those channels are given ("Brands need", for someone in no pod, is every brand's).
               A type with sub-types is only a heading: open it and give the jobs to its sub-types.
             </p>
           </section>

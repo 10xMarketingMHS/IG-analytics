@@ -1,0 +1,444 @@
+/* Pods (pods.tsx), on the Pipeline page tokens (pipeline.css). A pod's own colour
+   is its header; everything else follows the light and dark tokens. */
+.pd-month{width:auto;min-width:170px}
+.pd-intro{margin:-4px 0 0;font-size:12.5px;max-width:880px}
+.pd .kh-btn.sm{height:30px;padding:0 11px;font-size:12px}
+
+/* the checks */
+.pd-checks{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-left:3px solid var(--pp-good)}
+.pd-checks.ok{flex-direction:row;align-items:baseline;gap:10px;flex-wrap:wrap}
+.pd-checks.ok span{font-size:12.5px;color:var(--pp-text2)}
+.pd-checks.warn{border-left-color:var(--pp-warn)}
+.pd-checks.bad{border-left-color:var(--pp-bad)}
+.pd-checkshd{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.pd-checkshd span{font-size:12px;color:var(--pp-text3)}
+.pd-checks ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.pd-checks li{display:flex;gap:8px;align-items:baseline;font-size:13px;line-height:1.4}
+.pd-checks li em{flex:none;font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:6px;
+  background:color-mix(in srgb,var(--pp-warn) 14%,transparent);color:var(--pp-warn)}
+.pd-checks li em.bad{background:color-mix(in srgb,var(--pp-bad) 13%,transparent);color:var(--pp-bad)}
+
+/* the pod cards */
+.pd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;align-items:start}
+.pd-pod{display:flex;flex-direction:column;overflow:hidden;padding-bottom:12px}
+.pd-podhd{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:43px;box-sizing:border-box;padding:11px 14px;color:#fff;background:var(--pp-text3)}
+.pd-podhd>span:first-child{display:flex;align-items:baseline;gap:8px;min-width:0}
+.pd-podhd b{font-size:14.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-podhd small{font-size:11px;font-weight:700;opacity:.85;text-transform:uppercase;letter-spacing:.05em}
+.pd-load{flex:none;font-size:13px;font-weight:800;padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.2)}
+.pd-load.over{background:#fff;color:oklch(0.55 0.2 25)}
+.pd-loose .pd-podhd{background:var(--pp-sunk2);color:var(--pp-text2)}
+.pd-desc{margin:10px 14px 0;font-size:12.5px;color:var(--pp-text2)}
+.pd-sub{margin:12px 14px 6px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-step .pd-sub{margin:12px 0 6px}
+.pd-none{margin:0 14px;font-size:12.5px}
+.pd-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px}
+.pd-chip{display:inline-flex;align-items:baseline;gap:6px;padding:4px 9px;border:1px solid var(--pp-line);border-radius:9px;background:var(--pp-solid);font-size:12.5px;font-weight:700}
+.pd-chip i{font-style:normal;font-size:10px;font-weight:800;color:var(--pp-acText)}
+.pd-chip small{font-size:11.5px;font-weight:600;color:var(--pp-text3)}
+.pd-chip small.bad{color:var(--pp-bad);font-weight:700}
+/* a person on a pod's card: photo or initials, name (a crown for the pod lead), the rest on one quiet line */
+.pd-person{display:flex;align-items:center;gap:10px;padding:7px 14px;border-top:1px solid var(--pp-line2);font-size:13px}
+.pd-pava{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;overflow:hidden;
+  background:color-mix(in srgb,var(--pd-c) 16%,var(--pp-solid));color:var(--pd-c);font-size:11px;font-weight:800}
+.pd-pava img{width:100%;height:100%;object-fit:cover}
+.pd-pname{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pd-pnm{display:flex;align-items:center;gap:7px;min-width:0}
+.pd-pnm b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-pname small{font-size:11.5px;line-height:1.35;color:var(--pp-text3)}
+.pd-lead{flex:none;display:inline-flex;align-items:center;gap:3px;font-style:normal;font-size:10.5px;font-weight:700;padding:1px 7px 1px 5px;border-radius:99px;
+  background:color-mix(in srgb,var(--pp-warn) 15%,transparent);color:var(--pp-warn)}
+.pd-foot{display:flex;align-items:center;gap:6px;margin:12px 14px 0;font-size:12px}
+/* an admin's pod card: its goal hours on a line of their own, with a bar; the buttons under them */
+.pd-cardfoot{display:flex;flex-direction:column;gap:10px;margin:12px 14px 0;padding-top:12px;border-top:1px solid var(--pp-line2)}
+.pd-hours{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:6px 8px}
+.pd-hours span{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-hours b{justify-self:end;font-size:12.5px;font-weight:700;color:var(--pp-text2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pd-hours b.none{font-weight:600;color:var(--pp-text3)}
+.pd-hours i{grid-column:1/-1;display:block;height:5px;border-radius:99px;background:var(--pp-sunk2);overflow:hidden}
+.pd-hours i em{display:block;height:100%;border-radius:inherit;background:var(--pd-c,var(--pp-ac))}
+.pd-hours.over b{color:var(--pp-bad)}
+.pd-hours.over i em{background:var(--pp-bad)}
+.pd-hours.free b{color:var(--pp-good)}
+.pd-hours small{grid-column:1/-1;font-size:11.5px;color:var(--pp-text3);font-variant-numeric:tabular-nums}
+
+/* the admins' summary above the cards: five numbers, then each pod's goal hours as a bar */
+.pd-sum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.pd-sumt{display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px 14px;border-radius:14px}
+.pd-sumt>span{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-sumt b{font-size:21px;font-weight:800;line-height:1.25;color:var(--pp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pd-sumt b em{font-style:normal;font-size:13px;font-weight:700}
+.pd-sumt small{font-size:11.5px;line-height:1.35;color:var(--pp-text3);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pd-sumt.bad{background:color-mix(in srgb,var(--pp-bad) 9%,var(--pp-panel));border-color:color-mix(in srgb,var(--pp-bad) 30%,var(--pp-line))}
+.pd-sumt.bad b{color:var(--pp-bad)}
+.pd-sumt.warn{background:color-mix(in srgb,var(--pp-warn) 10%,var(--pp-panel));border-color:color-mix(in srgb,var(--pp-warn) 30%,var(--pp-line))}
+.pd-sumt.warn b{color:var(--pp-warn)}
+.pd-sumt.good b{color:var(--pp-good)}
+/* goal hours: small tiles side by side — a pod each (one line), or a pod's people each (a line per person) */
+.pd-hrs{display:flex;flex-direction:column;gap:10px;padding:12px 14px}
+.pd-hrshd{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.pd-hrshd b{font-size:13.5px}
+.pd-hrshd span{font-size:12px;color:var(--pp-text3)}
+.pd-hseg button{height:26px;padding:0 10px;font-size:12px}
+.pd-hseg em{font-style:normal;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:99px;background:color-mix(in srgb,var(--pp-bad) 14%,transparent);color:var(--pp-bad)}
+.pd-hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:8px}
+.pd-hgrid.person{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.pd-htile{display:flex;flex-direction:column;gap:9px;min-width:0;padding:9px 11px 10px;border:1px solid var(--pp-line2);border-radius:12px;background:var(--pp-sunk)}
+.pd-hgrphd{display:flex;align-items:center;gap:7px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-hgrphd i,.pd-hname i{flex:none;width:9px;height:9px;border-radius:3px;background:var(--pd-c)}
+.pd-hl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;font-size:12.5px}
+.pd-hname{display:flex;align-items:center;gap:7px;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-hgrid.person .pd-hname{font-weight:600}
+.pd-hava{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;overflow:hidden;
+  background:color-mix(in srgb,var(--pd-c) 16%,var(--pp-solid));color:var(--pd-c);font-size:8.5px;font-weight:800}
+.pd-hava img{width:100%;height:100%;object-fit:cover}
+.pd-hnum{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pd-hnum b{font-size:12.5px}
+.pd-hnum small{font-size:11.5px;font-weight:700;color:var(--pp-text3)}
+.pd-hbar{grid-column:1/-1;position:relative;height:6px;border-radius:99px;background:var(--pp-sunk2)}
+.pd-hbar em{position:absolute;left:0;top:0;bottom:0;border-radius:inherit;background:var(--pp-ac)}
+.pd-hl.over .pd-hbar em{background:var(--pp-bad)}
+.pd-hl.over .pd-hnum b,.pd-hl.over .pd-hnum small{color:var(--pp-bad)}
+.pd-hl.free .pd-hnum small{color:var(--pp-good)}
+.pd-hl.none .pd-hnum small{font-weight:600}
+@media (max-width:1000px){
+  .pd-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .pd-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.pd-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pd-actsend{display:inline-flex;gap:6px;margin-left:auto}
+
+/* one pod, five steps */
+.pd-edit{display:flex;flex-direction:column;gap:14px}
+.pd-step{padding:16px 18px}
+.pd-step h2{margin:0 0 10px;font-size:15px;font-weight:800}
+.pd-stephd{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.pd-stephd span{font-size:12px}
+.pd-fields{display:flex;flex-wrap:wrap;gap:12px}
+.pd-fields label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:var(--pp-text2);min-width:160px}
+.pd-fields label.wide{flex:1 1 280px}
+.pd-fields .kh-in{width:100%;box-sizing:border-box}
+.pd-fields .kh-in.missing{border-color:color-mix(in srgb,var(--pp-bad) 55%,var(--pp-line))}
+.pd-colors{display:flex;gap:8px;margin-top:12px}
+.pd-colors button{width:26px;height:26px;border-radius:8px;border:2px solid transparent;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);cursor:pointer;padding:0}
+.pd-colors button.on{border-color:var(--pp-text);box-shadow:inset 0 0 0 2px var(--pp-solid)}
+.pd-hint{margin:10px 0 0;font-size:12px}
+.pd-ticks{display:flex;flex-wrap:wrap;gap:6px}
+.pd-ticks label{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border:1px solid var(--pp-line);border-radius:9px;background:var(--pp-solid);font-size:12.5px;font-weight:600;cursor:pointer;user-select:none}
+.pd-ticks label:hover{border-color:color-mix(in srgb,var(--pp-ac) 50%,var(--pp-line))}
+.pd-ticks label.on{border-color:var(--pp-ac);background:var(--pp-acSoft)}
+.pd-ticks label small{font-size:11px;font-weight:600;color:var(--pp-text3)}
+.pd-ticks input{margin:0;accent-color:var(--pp-ac)}
+.pd-ticks input:disabled{opacity:.7}
+.pd-line{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid var(--pp-line2)}
+.pd-line:first-of-type{border-top:0;padding-top:2px}
+.pd-linehd{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pd-linehd b{font-size:13.5px}
+.pd-linehd span{font-size:12px}
+.pd-endbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pd-endbar>span:first-child{font-size:12.5px}
+.pd-sure{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--pp-text2)}
+
+@media (max-width:640px){
+  .pd-grid{grid-template-columns:1fr}
+  .pd-fields label{min-width:0;flex:1 1 100%}
+}
+
+/* a pod's goals (Goals › Pod goals), on its card */
+.pd-goals{display:flex;align-items:center;gap:8px;margin:12px 14px 0;padding:8px 11px;border:1px solid var(--pp-line);border-radius:10px;background:var(--pp-sunk);color:var(--pp-text);text-decoration:none;font-size:12.5px}
+.pd-goals span{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-goals b{flex:1;font-weight:700;color:var(--pp-warn)}
+.pd-goals.good b{color:var(--pp-good)}
+.pd-goals i{font-style:normal;color:var(--pp-text3)}
+.pd-goals:hover{border-color:var(--pp-ac)}
+
+/* a pod's kinds of work, on its card */
+.pd-work{display:flex;align-items:baseline;gap:8px;margin:10px 14px 0;font-size:12.5px;font-weight:700;color:var(--pp-text)}
+.pd-work span{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-work.all{font-weight:600;color:var(--pp-text3)}
+
+/* the people step's count past the pod's limit (Settings › Workspace › People in a pod) */
+.pd-over{font-size:12.5px;font-weight:700;color:var(--pp-bad)}
+
+/* a pod's lead renaming their pod, on its card */
+.pd-rename{display:flex;gap:6px;align-items:center;margin:12px 14px 0}
+.pd-rename .kh-in{flex:1;min-width:0;height:32px}
+
+/* Someone who isn't an admin: their own pod as a bento of tiles, with its look (emoji, cover, colour,
+   tagline, picture); the others small */
+.cover-glow{background-image:radial-gradient(circle at 85% 15%,rgba(255,255,255,.38),transparent 42%),radial-gradient(circle at 5% 120%,rgba(0,0,0,.28),transparent 55%)}
+.cover-waves{background-image:radial-gradient(140% 70% at 0% 125%,rgba(255,255,255,.26) 0 45%,transparent 46%),radial-gradient(120% 60% at 100% 135%,rgba(255,255,255,.16) 0 40%,transparent 41%)}
+.cover-dots{background-image:radial-gradient(rgba(255,255,255,.34) 1.6px,transparent 1.8px);background-size:16px 16px}
+.cover-stripes{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.14) 0 10px,transparent 10px 22px)}
+.cover-plain{background-image:none}
+.pd-picrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.pd-picrow .pp-faint{font-size:12px}
+.pd-picrow label.kh-btn{cursor:pointer}
+.pd-picrow label.kh-btn.dis{opacity:.6;pointer-events:none}
+.pd-minipic{flex:none;display:block;width:44px;height:44px;border-radius:11px;overflow:hidden;background:color-mix(in srgb,var(--pd-c) 16%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--pd-c) 45%,transparent)}
+.pd-minipic img,.pd-podpic img{display:block;width:100%;height:100%;object-fit:cover}
+.pd-podpic{flex:none;align-self:center;display:block;width:24px;height:24px;margin:-4px 0;border-radius:8px;overflow:hidden;background:rgba(255,255,255,.2);box-shadow:0 0 0 2px rgba(255,255,255,.45)}
+.pd-decor{display:flex;flex-direction:column;gap:6px;margin:12px 14px 0;padding:12px;border:1px solid var(--pp-line);border-radius:12px;background:var(--pp-sunk)}
+.pd-decor .pd-sub{margin:6px 0 2px}
+.pd-emojis{display:flex;flex-wrap:wrap;gap:6px}
+.pd-emojis button{width:34px;height:34px;border:1px solid var(--pp-line);border-radius:9px;background:var(--pp-solid);font-size:17px;font-weight:800;color:var(--pp-text2);cursor:pointer}
+.pd-emojis button.on{border-color:var(--pp-ac);box-shadow:0 0 0 2px var(--pp-acGlow)}
+.pd-covers{display:flex;flex-wrap:wrap;gap:8px}
+.pd-covers button{width:72px;height:40px;border:2px solid transparent;border-radius:10px;background-color:var(--pd-c);color:#fff;font:700 10.5px 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.pd-covers button.on{border-color:var(--pp-text)}
+.pd-decorfoot{display:flex;justify-content:flex-end;gap:6px;margin-top:4px}
+.pd-othershd{margin:8px 0 -6px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-minigrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.pd-mini{display:flex;align-items:center;gap:10px;padding:10px 12px;border-left:4px solid var(--pd-c)}
+.pd-miniemoji{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:color-mix(in srgb,var(--pd-c) 16%,transparent);color:var(--pd-c);font-size:16px;font-weight:800}
+.pd-minitx{display:flex;flex-direction:column;min-width:0}
+.pd-minitx b{font-size:13.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-minitx small{font-size:11.5px;color:var(--pp-text3)}
+
+/* ---- your pod: one header, then the team and its channels ---- */
+.pd-home{display:flex;flex-direction:column;gap:14px;container-type:inline-size}
+.pd-hero{border:1px solid var(--pp-line);border-radius:20px;background:var(--pp-solid);box-shadow:var(--pp-sh1);overflow:hidden}
+/* the cover band: the pod's colour and pattern, with Decorate and Rename on it */
+.pd-herocover{display:flex;justify-content:flex-end;align-items:flex-start;gap:8px;height:92px;padding:12px 14px;box-sizing:border-box;background-color:var(--pd-c)}
+.pd-glass{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid rgba(255,255,255,.4);border-radius:999px;
+  background:rgba(255,255,255,.18);color:#fff;font:700 12px 'Plus Jakarta Sans',sans-serif;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pd-glass:hover{background:rgba(255,255,255,.3)}
+.pd-glass:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pd-herobody{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px 20px;padding:0 22px 20px}
+/* the picture sits on the band's edge (the illustration nearest its colour till the team adds one) */
+.pd-heropic{flex:none;display:block;width:188px;height:124px;margin-top:-58px;border-radius:16px;overflow:hidden;
+  background:color-mix(in srgb,var(--pd-c) 14%,var(--pp-solid));box-shadow:0 0 0 4px var(--pp-solid),0 10px 24px -12px rgba(20,16,40,.35)}
+.pd-heropic img{display:block;width:100%;height:100%;object-fit:cover}
+.pd-herotx{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:4px;padding-top:14px}
+.pd-herotx small{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-herotx small i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--pd-c)}
+.pd-herotx h2{display:flex;align-items:center;gap:10px;margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere}
+.pd-heroemo{flex:none;font-size:24px;line-height:1}
+.pd-herotx p{margin:0;font-size:13.5px;line-height:1.45;color:var(--pp-text2)}
+.pd-herometa{font-size:12.5px;color:var(--pp-text3)}
+/* its chat and its goals */
+.pd-heroacts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pd-heroacts .kh-btn{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;text-decoration:none}
+.pd-chatbtn{border-color:var(--pd-c);background:var(--pd-c);color:#fff}
+.pd-chatbtn:hover:not(:disabled){background:color-mix(in srgb,var(--pd-c) 86%,#000)}
+.pd-chatbtn svg,.pd-chatoff svg{width:16px;height:16px}
+.pd-chatoff{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--pp-text3)}
+.pd-goalsbtn{color:var(--pp-text)}
+.pd-goalsbtn em{font-style:normal;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--pp-sunk);color:var(--pp-text3)}
+.pd-goalsbtn.some em{background:color-mix(in srgb,var(--pp-warn) 14%,transparent);color:var(--pp-warn)}
+.pd-goalsbtn.good em{background:color-mix(in srgb,var(--pp-good) 14%,transparent);color:var(--pp-good)}
+/* the team and the channels, side by side */
+.pd-homegrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+.pd-hcard{padding:0 0 6px;overflow:hidden}
+.pd-hcardhd{display:flex;align-items:baseline;gap:8px;padding:14px 16px 10px}
+.pd-hcardhd b{font-size:15px;font-weight:800}
+.pd-hcardhd span{font-size:12px;color:var(--pp-text3)}
+.pd-hcard .pd-person{padding:10px 16px}
+.pd-hcard .pd-pava{width:36px;height:36px;font-size:12px}
+.pd-hcard .pd-none{margin:0 16px 10px}
+.pd-crow{display:flex;align-items:center;gap:11px;padding:10px 16px;border-top:1px solid var(--pp-line2);font-size:13px}
+.pd-cric{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:color-mix(in srgb,var(--pd-c) 14%,var(--pp-solid));color:var(--pd-c);font-size:11.5px;font-weight:800}
+.pd-crname{display:flex;align-items:center;gap:7px;flex:1;min-width:0}
+.pd-crname b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-crname i{flex:none;font-style:normal;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px;background:var(--pp-acSoft);color:var(--pp-acText)}
+.pd-crow small{flex:none;font-size:12px;color:var(--pp-text3)}
+/* rename and Decorate, under it */
+.pd-bextra{margin:0}
+.pp-card.pd-bextra{padding:12px 14px}
+.pp-card.pd-bextra .pd-rename{margin:0}
+.pd-decor.pd-bextra{margin:0}
+@container (max-width:720px){
+  .pd-homegrid{grid-template-columns:minmax(0,1fr)}
+}
+@container (max-width:520px){
+  .pd-herobody{padding:0 16px 16px}
+  .pd-heropic{width:150px;height:100px;margin-top:-48px}
+  .pd-herotx h2{font-size:23px}
+}
+
+/* ---- the Pods map: the team in the middle, the pods round it, their people and channels round them ---- */
+.pd-viewseg button{height:30px}
+.pd-map{--pd-social:oklch(0.6 0.12 205);--pd-ads:oklch(0.68 0.16 58);--pd-ease:cubic-bezier(.22,.9,.24,1);
+  position:relative;width:100%;aspect-ratio:1000/640;min-height:500px;max-height:calc(100vh - 190px);overflow:hidden;container-type:inline-size;
+  border:1px solid var(--pp-line);border-radius:24px;box-shadow:var(--pp-sh1);
+  background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--pp-ac) 12%,transparent),transparent 46%),var(--pp-panel)}
+/* everything on the map moves together: the team overview slides it left and pulls it back */
+.pd-mapstage{position:absolute;inset:0;transform-origin:50% 50%;transition:transform .65s var(--pd-ease)}
+.pd-map.teaming .pd-mapstage{transform:translateX(-21%) scale(.74)}
+.pd-maplines{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.pd-orbit{fill:none;stroke:var(--pp-line);stroke-width:1.2;stroke-dasharray:3 7;vector-effect:non-scaling-stroke}
+.pd-spoke{stroke-width:1.6;opacity:.5;vector-effect:non-scaling-stroke}
+.pd-twig{stroke-width:1.1;opacity:.35;vector-effect:non-scaling-stroke;transition:opacity .3s ease,stroke-width .3s ease}
+.pd-twig.hot{opacity:.95;stroke-width:2.4}
+/* each pod and its bubbles drift, out of step with the others (slower for anyone who asks for less motion) */
+@keyframes pd-float{0%{transform:translate(0,-8px)}50%{transform:translate(5px,3px)}100%{transform:translate(-4px,9px)}}
+.pd-mapg,.pd-mapcl{animation:pd-float 5.5s ease-in-out infinite alternate}
+@media (prefers-reduced-motion:reduce){.pd-mapg,.pd-mapcl{animation-duration:12s}}
+.pd-mapcl{position:absolute;inset:0;pointer-events:none;transition:opacity .35s ease}
+.pd-mapcl>*{pointer-events:auto}
+/* a pod pressed: it glides to the front and grows, its bubbles ring it with their names; the rest fade away */
+.pd-mapnode,.pd-mapp,.pd-mapch,.pd-maplabel,.pd-mapsl,.pd-mapcenter{
+  transition:left .65s var(--pd-ease),top .65s var(--pd-ease),transform .35s var(--pd-ease),opacity .35s ease,box-shadow .3s ease}
+.pd-mapcl.gone,.pd-mapcenter.gone{opacity:0;pointer-events:none}
+.pd-mapcl.gone>*{pointer-events:none}
+.pd-mapg,.pd-orbit{transition:opacity .25s ease}
+.pd-mapg.gone,.pd-orbit.gone{opacity:0}
+@keyframes pd-fadein{from{opacity:0}to{opacity:1}}
+.pd-focuslines{animation:pd-fadein .4s ease .5s both,pd-float 5.5s ease-in-out infinite alternate}
+
+/* the middle: the team — press it for the overview */
+.pd-mapcenter{position:absolute;z-index:1;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  width:clamp(120px,16cqw,172px);aspect-ratio:1;padding:0;border:0;border-radius:50%;text-align:center;font:inherit;color:var(--pp-text);background:var(--pp-solid);cursor:pointer;
+  box-shadow:0 0 0 12px color-mix(in srgb,var(--pp-ac) 7%,transparent),0 0 0 26px color-mix(in srgb,var(--pp-ac) 4%,transparent),var(--pp-sh1)}
+.pd-mapcenter:hover{transform:translate(-50%,-50%) scale(1.05)}
+.pd-mapcenter.on{box-shadow:0 0 0 4px var(--pp-ac),0 0 0 18px color-mix(in srgb,var(--pp-ac) 12%,transparent),var(--pp-sh1)}
+.pd-mapcenter.gone{transform:translate(-50%,-50%) scale(.8)}
+.pd-mapcenter b{font-size:clamp(24px,3.4cqw,36px);font-weight:800;line-height:1;color:var(--pp-acText)}
+.pd-mapcenter span{font-size:12px;font-weight:700;color:var(--pp-text2)}
+.pd-mapcenter small{font-size:11px;color:var(--pp-text3)}
+.pd-mapcenter:focus-visible,.pd-mapnode:focus-visible,.pd-mapp:focus-visible,.pd-mapch:focus-visible{outline:3px solid var(--pp-ac);outline-offset:3px}
+
+/* a pod: its colour, its emoji or letters, and a ring that fills green as its goals get on track */
+.pd-mapnode{position:absolute;z-index:3;transform:translate(-50%,-50%);width:clamp(58px,8cqw,86px);aspect-ratio:1;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer}
+.pd-mapring{position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(var(--pp-good) calc(var(--g,0) * 1turn),color-mix(in srgb,var(--pd-c) 28%,var(--pp-solid)) 0)}
+.pd-mapface{position:absolute;inset:4px;display:grid;place-items:center;border-radius:50%;color:#fff;font-size:clamp(17px,2.3cqw,25px);font-weight:800;
+  background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.32),transparent 55%),var(--pd-c);
+  box-shadow:inset 0 0 0 3px rgba(255,255,255,.22),0 12px 26px -12px var(--pd-c);transition:box-shadow .3s ease,filter .2s ease}
+.pd-mapnode:hover{transform:translate(-50%,-50%) scale(1.12)}
+.pd-mapnode:hover .pd-mapface{filter:brightness(1.08)}
+.pd-mapcl.focus .pd-mapnode{transform:translate(-50%,-50%) scale(1.65)}
+.pd-mapcl.focus .pd-mapface{box-shadow:inset 0 0 0 3px rgba(255,255,255,.3),0 0 0 8px color-mix(in srgb,var(--pd-c) 18%,transparent),0 18px 34px -14px var(--pd-c)}
+/* its name: a clear pill with its colour */
+.pd-maplabel{position:absolute;z-index:4;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:99px;white-space:nowrap;
+  font-size:12.5px;font-weight:800;color:var(--pp-text);background:var(--pp-solid);border:1px solid var(--pp-line);box-shadow:0 4px 12px -6px rgba(20,16,40,.25);pointer-events:none}
+.pd-maplabel::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--pd-c)}
+.pd-maplabel i{font-style:normal;font-size:10px;font-weight:800;padding:0 6px;border-radius:99px;background:var(--pd-c);color:#fff}
+.pd-mapcl.focus .pd-maplabel{font-size:16px;padding:5px 14px 5px 11px}
+.pd-mapcl.focus .pd-maplabel::before{width:10px;height:10px}
+
+/* its people (round, their photo); Social channels (teal, #) and ad brands (amber, megaphone) */
+.pd-mapp,.pd-mapch{position:absolute;z-index:2;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;padding:0;font:inherit;font-weight:800;cursor:pointer}
+.pd-mapp{width:clamp(28px,3.4cqw,38px);aspect-ratio:1;border:0;border-radius:50%;font-size:10px;color:var(--pd-c);
+  background:color-mix(in srgb,var(--pd-c) 16%,var(--pp-solid));box-shadow:0 0 0 2px var(--pp-solid),0 0 0 3.5px color-mix(in srgb,var(--pd-c) 45%,transparent)}
+.pd-mapp img{width:100%;height:100%;object-fit:cover}
+.pd-mapch{width:clamp(26px,3.1cqw,34px);aspect-ratio:1;border-radius:10px}
+.pd-mapch.social{color:var(--pd-social);background:color-mix(in srgb,var(--pd-social) 15%,var(--pp-solid));border:1.5px solid color-mix(in srgb,var(--pd-social) 55%,transparent)}
+.pd-mapch.ads{color:var(--pd-ads);background:color-mix(in srgb,var(--pd-ads) 17%,var(--pp-solid));border:1.5px solid color-mix(in srgb,var(--pd-ads) 60%,transparent)}
+.pd-mapp:hover,.pd-mapch:hover{transform:translate(-50%,-50%) scale(1.18)}
+.pd-mapcl.focus .pd-mapp,.pd-mapcl.focus .pd-mapch{transform:translate(-50%,-50%) scale(1.35)}
+.pd-mapcl.focus .pd-mapp:hover,.pd-mapcl.focus .pd-mapch:hover{transform:translate(-50%,-50%) scale(1.5)}
+/* while one is picked, the others dim under a light veil — they stay solid, so no line shows through them */
+.pd-mapcl.picking .pd-mapsl{opacity:.45}
+.pd-mapp::after,.pd-mapch::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--pp-solid);opacity:0;pointer-events:none;transition:opacity .3s ease}
+.pd-mapcl.picking .pd-mapp:not(.picked)::after,.pd-mapcl.picking .pd-mapch:not(.picked)::after{opacity:.55}
+.pd-mapcl.focus .pd-mapp.picked,.pd-mapcl.focus .pd-mapch.picked{opacity:1;transform:translate(-50%,-50%) scale(1.75);box-shadow:0 0 0 2px var(--pp-solid),0 0 0 5px var(--pd-c),0 10px 24px -8px var(--pd-c)}
+.pd-mapcl.picking .pd-mapsl.picked{opacity:1;font-weight:800;color:var(--pp-text)}
+.pd-mapsl{position:absolute;z-index:2;transform:translate(-50%,-50%);opacity:0;pointer-events:none;white-space:nowrap;
+  font-size:11.5px;font-weight:700;color:var(--pp-text2)}
+.pd-mapcl.focus .pd-mapsl{opacity:1;transition-delay:0s,0s,0s,.45s,0s}
+
+/* what the shapes mean */
+.pd-maplegend{position:absolute;left:16px;bottom:14px;z-index:5;display:flex;gap:12px;padding:6px 12px;border-radius:99px;
+  background:color-mix(in srgb,var(--pp-solid) 85%,transparent);border:1px solid var(--pp-line);font-size:11.5px;font-weight:700;color:var(--pp-text2)}
+.pd-maplegend span{display:inline-flex;align-items:center;gap:6px}
+.pd-maplegend i{display:grid;place-items:center;width:16px;height:16px;border-radius:5px}
+.pd-maplegend i.p{border-radius:50%;background:color-mix(in srgb,var(--pp-ac) 20%,var(--pp-solid));box-shadow:0 0 0 1.5px color-mix(in srgb,var(--pp-ac) 50%,transparent)}
+.pd-maplegend i.social{color:var(--pd-social);background:color-mix(in srgb,var(--pd-social) 15%,var(--pp-solid));box-shadow:inset 0 0 0 1.2px color-mix(in srgb,var(--pd-social) 55%,transparent)}
+.pd-maplegend i.ads{color:var(--pd-ads);background:color-mix(in srgb,var(--pd-ads) 17%,var(--pp-solid));box-shadow:inset 0 0 0 1.2px color-mix(in srgb,var(--pd-ads) 60%,transparent)}
+
+/* ---- the panel on the right: a trail back, then what's open; it keeps its size, so going deeper only swaps what's in it ---- */
+@keyframes pd-panelin{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes pd-swap{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pd-mappanel{position:absolute;z-index:8;top:16px;right:16px;bottom:16px;width:min(410px,40%);display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;
+  border:1px solid var(--pp-line);border-radius:22px;background:color-mix(in srgb,var(--pp-solid) 94%,transparent);
+  backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);box-shadow:0 30px 60px -26px rgba(20,16,40,.45);
+  animation:pd-panelin .45s var(--pd-ease) .12s both}
+.pd-mpcrumbs{flex:none;display:flex;align-items:center;gap:6px;padding:12px 12px 10px 16px;border-bottom:1px solid var(--pp-line2);font-size:12.5px;min-width:0}
+.pd-mpcrumbs button{padding:3px 6px;border:0;border-radius:7px;background:transparent;font:inherit;font-weight:700;color:var(--pp-acText);cursor:pointer;white-space:nowrap}
+.pd-mpcrumbs button:hover{background:var(--pp-sunk2)}
+.pd-mpcrumbs b{font-weight:800;color:var(--pp-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-mpcrumbs .sep{color:var(--pp-text3)}
+.pd-mpcrumbs .pd-mpclose{display:grid;place-items:center;width:30px;height:30px;padding:0;color:var(--pp-text3)}
+.pd-mpclose:hover{color:var(--pp-text)}
+.pd-mpbody{flex:1;min-height:0;overflow:auto;padding:16px 16px 18px;animation:pd-swap .3s var(--pd-ease) both}
+.pd-mpfoot{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--pp-line2)}
+.pd-mpfoot .kh-btn{text-decoration:none}
+.pd-mphero{display:flex;align-items:center;gap:12px}
+.pd-mpava{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:#fff;font-size:15px;font-weight:800}
+.pd-mpava.big{width:52px;height:52px;border-radius:16px;font-size:22px;box-shadow:0 10px 22px -10px rgba(20,16,40,.35)}
+.pd-mpava.team{background:var(--pp-ac)}
+.pd-mpava svg{width:24px;height:24px}
+.pd-mpname{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pd-mpname>b{font-size:19px;font-weight:800;letter-spacing:-.01em;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-mpname>small{font-size:12px;color:var(--pp-text3)}
+.pd-mpchips{display:flex;flex-wrap:wrap;gap:5px}
+.pd-mpchips i{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:99px;font-style:normal;font-size:11px;font-weight:800}
+.pd-mpchips i.kind{background:var(--pp-sunk2);color:var(--pp-text2)}
+.pd-mpchips i.social{background:color-mix(in srgb,var(--pd-social) 14%,transparent);color:var(--pd-social)}
+.pd-mpchips i.ads{background:color-mix(in srgb,var(--pd-ads) 16%,transparent);color:var(--pd-ads)}
+.pd-mpchips i.lead{background:color-mix(in srgb,var(--pp-warn) 15%,transparent);color:var(--pp-warn)}
+.pd-mphero+.pd-mpchips{margin-top:10px}
+.pd-mpnote{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:var(--pp-text2)}
+/* the numbers: tiles */
+.pd-mptiles{display:grid;gap:8px;margin-top:14px}
+.pd-mptiles.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pd-mptiles.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pd-mptile{display:flex;flex-direction:column;gap:3px;min-width:0;padding:10px 11px;border:1px solid var(--pp-line2);border-radius:14px;background:var(--pp-sunk);text-align:left;font:inherit;color:var(--pp-text)}
+.pd-mptile small{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-mptile b{font-size:21px;font-weight:800;line-height:1.1}
+.pd-mptile b em{font-style:normal;font-size:13px;font-weight:700;color:var(--pp-text3)}
+.pd-mptile>span{display:inline-flex;align-items:center;gap:2px;font-size:11.5px;font-weight:600;color:var(--pp-text3)}
+.pd-mptile.link{cursor:pointer;transition:border-color .2s ease,transform .2s ease}
+.pd-mptile.link:hover{border-color:var(--pd-c,var(--pp-ac));transform:translateY(-1px)}
+.pd-mptile.good b{color:var(--pp-good)}
+.pd-mptile.warn b{color:var(--pp-warn)}
+.pd-mptile.bad b{color:var(--pp-bad)}
+.pd-mbar{display:block;height:5px;margin:3px 0 1px;border-radius:99px;background:var(--pp-sunk2);overflow:hidden}
+.pd-mbar i{display:block;height:100%;border-radius:inherit;background:var(--pp-ac);transition:width .6s var(--pd-ease,ease)}
+.pd-mbar.good i{background:var(--pp-good)}
+.pd-mbar.warn i{background:var(--pp-warn)}
+.pd-mbar.bad i{background:var(--pp-bad)}
+/* lists: a row to go deeper */
+.pd-mpsec{margin:18px 0 6px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--pp-text3)}
+.pd-mprow{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 4px;padding:8px 8px 8px 10px;border:1px solid transparent;border-radius:12px;background:transparent;
+  font:inherit;color:var(--pp-text);text-align:left;cursor:pointer;transition:background .18s ease,border-color .18s ease}
+.pd-mprow:hover,.pd-mprow.on{background:var(--pp-sunk);border-color:var(--pp-line2)}
+.pd-mprowtx{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.pd-mprowtx b{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-mprowtx b i.you{font-style:normal;font-size:10px;font-weight:800;padding:0 6px;border-radius:99px;background:var(--pp-acSoft);color:var(--pp-acText)}
+.pd-mprowtx small{font-size:11.5px;color:var(--pp-text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-mprowend{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.pd-mprowend small{font-size:11px;font-weight:700;color:var(--pp-text3)}
+.pd-mprowend small.bad{color:var(--pp-bad)}
+.pd-mpchev{flex:none;display:grid;place-items:center;color:var(--pp-text3);transition:transform .18s ease,color .18s ease}
+.pd-mprow:hover .pd-mpchev{transform:translateX(2px);color:var(--pp-text)}
+.pd-mppill{font-style:normal;font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--pp-sunk2);color:var(--pp-text2);white-space:nowrap}
+.pd-mppill.good{background:color-mix(in srgb,var(--pp-good) 14%,transparent);color:var(--pp-good)}
+.pd-mppill.warn{background:color-mix(in srgb,var(--pp-warn) 15%,transparent);color:var(--pp-warn)}
+.pd-mppill.bad{background:color-mix(in srgb,var(--pp-bad) 13%,transparent);color:var(--pp-bad)}
+.pd-mpface{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;overflow:hidden;font-size:11px;font-weight:800;
+  background:color-mix(in srgb,var(--pd-c,var(--pp-ac)) 16%,var(--pp-solid));color:var(--pd-c,var(--pp-ac))}
+.pd-mpface.big{width:54px;height:54px;font-size:18px;box-shadow:0 0 0 3px var(--pp-solid),0 0 0 5px color-mix(in srgb,var(--pd-c,var(--pp-ac)) 45%,transparent)}
+.pd-mpface img{width:100%;height:100%;object-fit:cover}
+.pd-mpchic{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:10px}
+.pd-mpchic.big{width:52px;height:52px;border-radius:16px}
+.pd-mpchic.social{color:var(--pd-social);background:color-mix(in srgb,var(--pd-social) 15%,var(--pp-solid));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--pd-social) 45%,transparent)}
+.pd-mpchic.ads{color:var(--pd-ads);background:color-mix(in srgb,var(--pd-ads) 17%,var(--pp-solid));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--pd-ads) 50%,transparent)}
+.pd-mprowtx .pd-lead{font-size:10px;padding:0 6px 0 4px}
+/* a pod goal */
+.pd-mpgoal{margin-top:10px;padding:12px 13px;border:1px solid var(--pp-line2);border-radius:14px;background:var(--pp-sunk)}
+.pd-mpgoalhd{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pd-mpgoalhd b{font-size:13.5px;font-weight:800}
+.pd-mpgoalnum{display:flex;align-items:baseline;gap:6px;margin-top:6px}
+.pd-mpgoalnum b{font-size:22px;font-weight:800}
+.pd-mpgoalnum small{font-size:12px;color:var(--pp-text3)}
+.pd-mpgoal.good .pd-mpgoalnum b{color:var(--pp-good)}
+.pd-mpgoal.warn .pd-mpgoalnum b{color:var(--pp-warn)}
+.pd-mpgoal.bad .pd-mpgoalnum b{color:var(--pp-bad)}
+.pd-mpgoalsub{display:block;margin-top:3px;font-size:11.5px;color:var(--pp-text3)}
+.pd-mplink{display:inline-flex;align-items:center;gap:4px;margin-top:14px;font-size:12.5px;font-weight:700;color:var(--pp-acText);text-decoration:none}
+.pd-mplink:hover{text-decoration:underline}
+@media (prefers-reduced-motion:reduce){.pd-mappanel,.pd-mpbody{animation-duration:.01s}}

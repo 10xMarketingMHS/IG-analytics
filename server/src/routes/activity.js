@@ -52,7 +52,7 @@ activityRouter.get("/activity", async (req, res, next) => {
         or (a.verb like 'bucket_%' and coalesce(a.meta->'notifyEditorIds', '[]'::jsonb) ? ($${eid}::uuid)::text)
         or (a.entity_type = 'task' and exists (
               select 1 from task t where t.id = a.entity_id and t.editor_id = $${eid}::uuid))
-        or (a.verb in ('review_requested', 'review_copied') and (
+        or (a.verb in ('review_requested', 'review_copied', 'review_finished') and (
               coalesce(a.meta->'notifyUserIds', '[]'::jsonb) ? ($${uid}::uuid)::text
               -- older notices (before they named their reviewers): the assigner
               or (a.meta->'notifyUserIds' is null and $${asg}::boolean and exists (
@@ -66,7 +66,7 @@ activityRouter.get("/activity", async (req, res, next) => {
       params.push(req.user.sub, me[0]?.editor_id ?? null);
       const [uid, eid] = [params.length - 1, params.length];
       where += ` and not (
-        a.verb in ('review_requested', 'review_copied') and a.meta ? 'notifyUserIds'
+        a.verb in ('review_requested', 'review_copied', 'review_finished') and a.meta ? 'notifyUserIds'
         and not (a.meta->'notifyUserIds' ? ($${uid}::uuid)::text)
         and a.actor_id is distinct from $${uid}::uuid
         and not exists (select 1 from task t where t.id = a.entity_id and t.editor_id = $${eid}::uuid)

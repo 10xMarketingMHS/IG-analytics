@@ -47,3 +47,4 @@
 .ap-window.late{background:color-mix(in srgb,var(--pp-bad) 16%,transparent);color:var(--pp-bad)}
 .ap-empty{padding:26px 18px;text-align:center;color:var(--pp-text3);font-size:13px}
 @media (max-width:760px){.ap-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ap-totracker{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;font-size:13px;color:var(--pp-text2)}

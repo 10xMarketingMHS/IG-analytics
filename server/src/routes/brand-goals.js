@@ -93,6 +93,28 @@ export async function scheduleNeeds(orgId, month) {
   return out;
 }
 
+// What each place asks for this month, type by type: its own Brand goals, and a schedule
+// type wherever the types that count as it are asked for (scheduleNeeds). Set goals shows
+// someone only their channels' Social, Ads and schedule types (Pods says which channels),
+// and marks red a goal past what they need.
+//   → { byPlace: { "c:<channelId>" | "a:<adTeamId>": { [typeId]: jobs } }, scheduleTypes: [typeId] }
+//     null when no brand has goals this month (then nothing is narrowed)
+export async function typesByPlace(orgId, month) {
+  if (!(await brandGoalsReady())) return null;
+  const [{ rows }, derived] = await Promise.all([
+    pool.query("select content_format_id as id, channel_id, ad_team_id, jobs from brand_goal where org_id = $1 and period_month = $2 and jobs > 0", [orgId, month]),
+    scheduleNeeds(orgId, month),
+  ]);
+  if (!rows.length) return null;
+  const byPlace = {};
+  const add = (place, id, n) => { const o = (byPlace[place] ??= {}); o[id] = (o[id] ?? 0) + n; };
+  for (const r of rows) add(r.channel_id ? `c:${r.channel_id}` : `a:${r.ad_team_id}`, r.id, Number(r.jobs));
+  for (const [id, d] of Object.entries(derived)) {
+    for (const [place, n] of Object.entries(d.byPlace)) if (n > 0) add(`c:${place}`, id, n);
+  }
+  return { byPlace, scheduleTypes: Object.keys(derived) };
+}
+
 // Each brand's goals per type: { [contentFormatId]: jobs } summed (for Set goals);
 // a schedule type's is what the types counting as it need (scheduleNeeds)
 export async function brandNeedByType(orgId, month) {
@@ -185,7 +207,7 @@ brandGoalsRouter.put("/brand-goals", requirePermission("edit_goals"), async (req
         return res.status(400).json({ error: "A schedule type's need follows the types that count as it (Settings › Tasks & time › Scheduling), so it isn't typed in." });
       }
       if (cat === "ad" ? !(c.adTeamId && teamIds.has(c.adTeamId) && !c.channelId) : !(c.channelId && brandIds.has(c.channelId) && !c.adTeamId)) {
-        return res.status(400).json({ error: cat === "ad" ? "Ads goals go on an Ads team." : "That goal needs one of your brands." });
+        return res.status(400).json({ error: cat === "ad" ? "Ads goals go on an ad brand." : "That goal needs one of your brands." });
       }
     }
     // a heading takes no new goal (../type-tree.js)

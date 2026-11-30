@@ -15,12 +15,8 @@ export const adTeamsReady = () => hasColumn("task", "ad_team_id");
 export const uploadsReady = async () => (await hasColumn("task", "upload_from")) && (await hasColumn("task_ad", "ad_team_id"))
   && hasColumn("task_content_format", "to_scheduling");
 
-// The team's next AID: AID-00001, AID-00002… counted per team.
-export async function nextTeamAid(teamId, db = pool) {
-  const { rows } = await db.query("update ad_team set next_aid = next_aid + 1 where id = $1 returning next_aid", [teamId]);
-  if (!rows.length) throw new Error("No such Ads team.");
-  return `AID-${String(rows[0].next_aid).padStart(5, "0")}`;
-}
+// (An Ad task's number is its ADID now, one count across every team — see
+// ../ad-tracker.js takeAdid. ad_team.next_aid, the old per-team count, is unused.)
 export const NEEDS_UPLOADS_DB = "Ad uploads needs a database update first — ask whoever runs the database to apply 20261106120000_ad_uploads.";
 
 // to_upload (no ad recorded yet) · uploaded (one or more) — null when it isn't in the list.
@@ -47,7 +43,9 @@ export async function recordAds({ orgId, task, refs, source = "manual", userId =
   // an ad's name is unique within the task's team (or its brand, before teams)
   const scope = task.ad_team_id ?? task.channel_id;
   const { rows: taken } = await pool.query(
-    `select a.ad_ref, a.task_id, coalesce(t.ad_id, t.sid, t.tid) as ref, t.title from task_ad a join task t on t.id = a.task_id
+    `select a.ad_ref, a.task_id, coalesce(t.ad_id, t.sid, t.tid${(await hasColumn("task_ad", "entry_id")) ? ", (select 'ADID ' || x.ad_no from ad_entry x where x.id = a.entry_id)" : ""}) as ref,
+            coalesce(t.title, ${(await hasColumn("task_ad", "entry_id")) ? "(select x.title from ad_entry x where x.id = a.entry_id), " : ""}'') as title
+       from task_ad a left join task t on t.id = a.task_id
       where coalesce(a.ad_team_id, a.workspace_id) = $1 and lower(a.ad_ref) = any($2::text[])`,
     [scope, tidy.map((r) => r.toLowerCase())],
   );
@@ -65,6 +63,13 @@ export async function recordAds({ orgId, task, refs, source = "manual", userId =
      on conflict (coalesce(ad_team_id, workspace_id), lower(ad_ref)) do nothing returning ad_ref`,
     [orgId, task.channel_id ?? null, task.id, fresh, source, userId, task.ad_team_id ?? null],
   )).rows.map((x) => x.ad_ref) : [];
+  // an Ads tracker row's numbers (../ad-tracker.js): the task's row, once it has one
+  if (added.length && (await hasColumn("task_ad", "entry_id"))) {
+    await pool.query(
+      "update task_ad a set entry_id = e.id from ad_entry e where e.task_id = $1 and a.task_id = $1 and a.entry_id is null",
+      [task.id],
+    );
+  }
   if (added.length) {
     await logActivity({
       orgId, actorId: userId, verb: "ad_recorded", entityType: "task", entityId: task.id, channelId: task.channel_id,

@@ -16,6 +16,7 @@ import { Loader } from "@/components/loader";
 import { AppShell } from "@/components/app-shell";
 import { Modal } from "@/components/modal";
 import { Toaster } from "@/components/ui/sonner";
+import { SmoothSelects } from "@/components/smooth-select";
 import { LoginPage } from "@/pages/login";
 import { HomePage } from "@/pages/home";
 import { AnalyticsPage } from "@/pages/analytics";
@@ -25,7 +26,7 @@ import { InsightsPage } from "@/pages/insights";
 const TrendsPage = lazy(() => import("@/pages/trends").then((m) => ({ default: m.TrendsPage })));
 import { MetricsPage } from "@/pages/metrics";
 import { SchedulingPage } from "@/pages/scheduling";
-import { AdUploadsPage } from "@/pages/ad-uploads";
+import { AdTrackerPage } from "@/pages/ad-tracker";
 import { AdsPerformancePage } from "@/pages/ads-performance";
 import { ReportsPage } from "@/pages/reports";
 import { PostsPage } from "@/pages/posts";
@@ -44,6 +45,9 @@ import { useWorkspaces } from "@/lib/workspaces-context";
 import { SettingsPage } from "@/pages/settings";
 import { GoalsPage } from "@/pages/goals";
 import { KnowledgePage } from "@/pages/knowledge";
+import { StrategyPage } from "@/pages/strategy";
+import { PodsPage } from "@/pages/pods";
+import { ReportPage } from "@/pages/report";
 import { WidgetsPage } from "@/pages/widgets";
 import { FormatAnalyticsPage } from "@/pages/format-analytics";
 import { LeaderboardPage } from "@/pages/leaderboard";
@@ -112,12 +116,15 @@ function AppRoutes() {
             {/* Dashboard and Top Performers live on as the two tabs of Analytics. */}
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/dashboard" element={<Navigate to="/analytics" replace />} />
-            {/* Social and Ads (lib/sections.ts): their first tab */}
+            {/* Social, Ads and Team (lib/sections.ts): their first tab */}
             <Route path="/social" element={<Navigate to="/metrics?type=social" replace />} />
-            <Route path="/ads" element={<Navigate to="/metrics?type=ad" replace />} />
+            <Route path="/ads" element={<Navigate to="/ad-tracker" replace />} />
+            <Route path="/team" element={<Navigate to="/goals-board" replace />} />
             <Route path="/metrics" element={<MetricsPage />} />
             <Route path="/scheduling" element={<SchedulingPage />} />
-            <Route path="/ad-uploads" element={<AdUploadsPage />} />
+            <Route path="/ad-tracker" element={<AdTrackerPage />} />
+            {/* Uploads became the Tracker: its Animus numbers are a column there */}
+            <Route path="/ad-uploads" element={<Navigate to="/ad-tracker" replace />} />
             <Route path="/ads-performance" element={<AdsPerformancePage />} />
             <Route path="/insights" element={<InsightsPage />} />
             <Route
@@ -153,6 +160,9 @@ function AppRoutes() {
             {/* Goals: Team goals, Org goals (the old Goals board), Set goals and Discipline. */}
             <Route path="/goals-board" element={<GoalsPage />} />
             <Route path="/knowledge" element={<KnowledgePage />} />
+            <Route path="/strategy" element={<StrategyPage />} />
+            <Route path="/pods" element={<PodsPage />} />
+            <Route path="/report" element={<ReportPage />} />
             <Route path="/widgets" element={<WidgetsPage />} />
             {/* Old Goal Setting link — each person's goals are now Goals › Set goals. */}
             <Route path="/goals" element={<Navigate to="/goals-board?tab=set" replace />} />
@@ -184,6 +194,8 @@ export function App() {
           </WorkspacesProvider>
         </AuthProvider>
         {/* on phones, toasts rise above the tab bar (components/mobile.css) */}
+        {/* every <select> opens the app's own smooth list (components/smooth-select.tsx) */}
+        <SmoothSelects />
         <Toaster offset={{ bottom: "calc(var(--wb-h, 0px) + 24px)" }} mobileOffset={{ bottom: "calc(var(--m-tab, 0px) + var(--wb-h, 0px) + 12px)" }} />
       </BrowserRouter>
     </ThemeProvider>
