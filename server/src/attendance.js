@@ -18,13 +18,25 @@ export const ATTENDANCE_DEFAULTS = {
   graceMinutes: 10,
   noSodAlertAt: "09:30",
   // Not in by halfDayAt: a half-day absence; still not in by autoAbsentAt:
-  // absent (neither costs points). A morning permission covers being late up
-  // to halfDayAt.
+  // absent (neither costs points). A morning permission can cover a late start
+  // before halfDayAt (see permissionFrom below).
   halfDayAt: "11:30",
   autoAbsentAt: "13:30",
   autoAbsentEnabled: true,
   // Permissions a month (morning: come in late; evening: leave early).
   permissionsPerMonth: 2,
+  // The morning permission time: in after permissionFrom, up to permissionUntil
+  // (10:31–11:15 AM), a permission is used by itself while one is left. A late
+  // start before that stays late, unless the person chooses to use one
+  // (chooseMorningPermission) or asked for one ahead.
+  permissionFrom: "10:30",
+  permissionUntil: "11:15",
+  // The evening permission time, in minutes before closing: End day from 2
+  // hours up to 15 minutes before closing (4:00–5:45 PM with a 6 PM close;
+  // Saturdays by their own closing) asks whether they're going out on a
+  // permission. Earlier than that, no permission covers it.
+  eveningFromMins: 120,
+  eveningUntilMins: 15,
   requireEodNote: true,
   allowCorrections: true,
   // Late points by how late (minutes after opening): each band up to its
@@ -241,7 +253,9 @@ export async function attendancePeople(orgId) {
 export function classify(checkInAt, ymd, cal, att) {
   const open = openingFor(cal, ymd);
   if (!open) return { status: "on_time", lateMinutes: 0 };
-  const late = Math.max(0, Math.round((new Date(checkInAt).getTime() - istAt(ymd, open).getTime()) / 60_000));
+  // whole minutes, as the clock shows them: in at 9:10:45 is 10 minutes, on time
+  // with 10 minutes' grace (Start day's card counts the same way)
+  const late = Math.max(0, Math.floor((new Date(checkInAt).getTime() - istAt(ymd, open).getTime()) / 60_000));
   // in only after closing: the office hours missed (late, where absences aren't marked by Echo)
   if (afterHoursOf(cal, ymd, checkInAt)) return att.autoAbsentEnabled ? { status: "absent", lateMinutes: 0 } : { status: "late", lateMinutes: late };
   if (late <= att.graceMinutes) return { status: "on_time", lateMinutes: 0 };
@@ -283,7 +297,7 @@ export async function judgeHalfDay(q, rowId, cal, att) {
   const open = openingFor(cal, a.date);
   if (!open) return;
   const morning = a.half === "second";
-  const late = Math.max(0, Math.round((new Date(a.check_in_at).getTime() - istAt(a.date, morning ? open : att.halfDayAt).getTime()) / 60_000));
+  const late = Math.max(0, Math.floor((new Date(a.check_in_at).getTime() - istAt(a.date, morning ? open : att.halfDayAt).getTime()) / 60_000));
   // (in only after closing: whichever half it was, it was missed)
   const missed = att.autoAbsentEnabled && (!!afterHoursOf(cal, a.date, a.check_in_at) || (morning && istMinutes(a.check_in_at) >= minutesOf(att.halfDayAt)));
   await q.query(
@@ -342,26 +356,82 @@ export async function giveBackPermission(editorId, ymd, part, q = pool) {
   await q.query("delete from attendance_permission where editor_id = $1 and date = $2 and part = $3 and status = 'used' and emergency", [editorId, ymd, part]);
   await q.query("update attendance_permission set status = 'approved' where editor_id = $1 and date = $2 and part = $3 and status = 'used'", [editorId, ymd, part]);
 }
-// A late start before the half-day time: a permission covers it (no late mark)
-// while one is left this month, or if one was approved for the morning.
+// In during the morning permission time: after permissionFrom, up to
+// permissionUntil, in whole minutes as the clock shows them (10:30 AM is still
+// late; 10:31 to 11:15 AM is the permission time).
+export function inPermissionTime(checkInAt, att) {
+  if (!checkInAt || !att.permissionFrom || !att.permissionUntil) return false;
+  const m = istMinutes(checkInAt);
+  return m > minutesOf(att.permissionFrom) && m <= minutesOf(att.permissionUntil);
+}
+// A permission asked ahead for that day and part (waiting or approved).
+async function askedAheadFor(editorId, ymd, part = "morning") {
+  if (!(await permissionsReady())) return false;
+  const { rows } = await pool.query(
+    "select 1 from attendance_permission where editor_id = $1 and date = $2 and part = $3 and status in ('requested', 'approved')",
+    [editorId, ymd, part],
+  );
+  return rows.length > 0;
+}
+// A late start before the half-day time becomes a morning permission (no late
+// mark, no points) by itself only when they came in during the permission time
+// and one is left this month, or when they asked for one ahead. Any other late
+// start stays late: the person may still choose to use one
+// (chooseMorningPermission).
 export async function applyMorningPermission(orgId, editorId, ymd, att, actorId) {
-  const { rows } = await pool.query("select id, status, excused from attendance where editor_id = $1 and date = $2", [editorId, ymd]);
+  const { rows } = await pool.query("select id, status, excused, check_in_at from attendance where editor_id = $1 and date = $2", [editorId, ymd]);
   const row = rows[0];
   if (!row || row.status !== "late" || row.excused) return false;
+  if (!inPermissionTime(row.check_in_at, att) && !(await askedAheadFor(editorId, ymd))) return false;
   const used = await usePermission(orgId, editorId, ymd, "morning", att, actorId, "came in late");
   if (!used) return false;
   await pool.query("update attendance set excused = true, reason = 'permission', updated_at = now() where id = $1", [row.id]);
   return true;
 }
-// Ending the day early (15 minutes or more before closing): recorded as an
-// evening permission while one is left, or if one was approved.
-export async function applyEveningPermission(orgId, editorId, ymd, cal, att, actorId) {
+// The person's own choice: today's late start covered by one of their morning
+// permissions. null when it isn't a late start any more (or a lead excused
+// it); false when none is left this month.
+export async function chooseMorningPermission(orgId, editorId, ymd, att, actorId) {
+  const { rows } = await pool.query("select id, status, excused, check_in_at from attendance where editor_id = $1 and date = $2", [editorId, ymd]);
+  const row = rows[0];
+  if (!row?.check_in_at || row.status !== "late" || row.excused) return null;
+  const used = await usePermission(orgId, editorId, ymd, "morning", att, actorId, "covered a late start");
+  if (!used) return false;
+  await pool.query("update attendance set excused = true, reason = 'permission', updated_at = now() where id = $1 and status = 'late' and not excused", [row.id]);
+  return true;
+}
+// Now (minutes after midnight, India time) in the evening permission time:
+// from eveningFromMins up to eveningUntilMins before that day's closing
+// (4:00–5:45 PM with a 6 PM close), both ends included.
+export function inEveningTime(cal, ymd, minutesNow, att) {
   const close = closingFor(cal, ymd);
   if (!close) return false;
-  if (istNow().minutes > minutesOf(close) - 15) return false;
+  const c = minutesOf(close);
+  return minutesNow >= c - att.eveningFromMins && minutesNow <= c - att.eveningUntilMins;
+}
+// End day in the evening permission time: ask first whether they're going out
+// on a permission? Only while one is left, nothing was asked ahead (that one
+// is used without asking) or decided for today, and the day isn't leave.
+// { left, closing } to ask with, or null.
+export async function eveningAskFor(editorId, today, cal, att) {
+  if (!(await permissionsReady())) return null;
+  if (!inEveningTime(cal, today.ymd, today.minutes, att)) return null;
+  const { rows } = await pool.query("select status from attendance where editor_id = $1 and date = $2", [editorId, today.ymd]);
+  if (["leave", "half_day"].includes(rows[0]?.status)) return null;
+  const { rows: evening } = await pool.query("select 1 from attendance_permission where editor_id = $1 and date = $2 and part = 'evening'", [editorId, today.ymd]);
+  if (evening.length) return null;
+  const left = Math.max(0, att.permissionsPerMonth - (await permissionsThisMonth(editorId, today.ymd)).length);
+  return left ? { left, closing: closingFor(cal, today.ymd) } : null;
+}
+// Ending the day in the evening permission time: an evening permission is
+// used when they said they're going out on one (End day asks: `chosen`), or
+// one was asked ahead for today. Earlier than that time, none covers it.
+export async function applyEveningPermission(orgId, editorId, ymd, cal, att, actorId, { chosen = false } = {}) {
+  if (!inEveningTime(cal, ymd, istNow().minutes, att)) return false;
   // a half day (or day) of leave already covers leaving early
   const { rows } = await pool.query("select status from attendance where editor_id = $1 and date = $2", [editorId, ymd]);
   if (["leave", "half_day"].includes(rows[0]?.status)) return false;
+  if (!chosen && !(await askedAheadFor(editorId, ymd, "evening"))) return false;
   return !!(await usePermission(orgId, editorId, ymd, "evening", att, actorId, "left early"));
 }
 

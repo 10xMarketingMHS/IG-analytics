@@ -14,7 +14,7 @@ import { isSuperHere } from "../super-admin.js";
 import { editorRanks, seesEditor, taskViewer } from "../hierarchy.js";
 import { halfOf, loadMonth, scoreLoaded, scoreMonthAll } from "../goal-score.js";
 import { monthFrozen } from "../leave-math.js";
-import { brandNeedByType, typesByPlace } from "./brand-goals.js";
+import { brandNamesByType, brandNeedByType, typesByPlace } from "./brand-goals.js";
 import { headingError, headingTypes, notHeadingSql } from "../type-tree.js";
 import { disciplineByEditor, disciplineShares, raterOf, reviewsReady, rolesSeenBy } from "../discipline.js";
 import { jobCount } from "../job-count.js";
@@ -425,7 +425,8 @@ goalsRouter.get("/goals/set-all", requirePermission("edit_goals"), async (req, r
       for (const r of pcs) (byPod[r.pod_id] ??= new Map()).set(placeKey(r), placeName(r));
       for (const [podId, m] of Object.entries(byPod)) podNeed[podId] = needOf([...m]);
     }
-    res.json({ month, people, brandNeed: await brandNeedByType(req.orgId, month), copyFrom, podOf, chanOf, podNeed, scheduleTypes: asked?.scheduleTypes ?? [] });
+    const [brandNeed, brandNames] = await Promise.all([brandNeedByType(req.orgId, month), brandNamesByType(req.orgId, month)]);
+    res.json({ month, people, brandNeed, brandNames, copyFrom, podOf, chanOf, podNeed, scheduleTypes: asked?.scheduleTypes ?? [] });
   } catch (err) {
     next(err);
   }

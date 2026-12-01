@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { Modal } from "@/components/modal";
 import { clockTime } from "@/lib/time-format";
-import type { AttRow } from "@/lib/use-attendance";
+import { coverLateWithPermission, type AttRow } from "@/lib/use-attendance";
+import type { PermissionMine } from "@/lib/use-leave";
 
 // Why late? Asked as soon as Start day lands after the grace period — from any
 // Start day button (lib/use-eod.ts start: the server says the day waits for a
@@ -23,10 +24,26 @@ export function LateReasonDialog({ row, onSend }: { row: AttRow; onSend: (note: 
   const [sending, setSending] = useState(false);
   // in after the office closed: the office hours were missed, not started late
   const after = row.afterHours ?? null;
+  // A late start (not in the permission time, nothing asked ahead): you may
+  // choose to cover it with a morning permission while one is left.
+  const canChoose = !after && row.status === "late" && !row.excused;
+  const [left, setLeft] = useState<number | null>(null);
+  const [usePerm, setUsePerm] = useState(false);
+  // used already (the reason then failed to send): not asked for twice
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (!canChoose) return;
+    let live = true;
+    api<PermissionMine>("/attendance/permissions/mine")
+      .then((d) => { if (live) setLeft(d.ready && d.linked !== false ? d.left : 0); })
+      .catch(() => { /* no choice offered: still a late start */ });
+    return () => { live = false; };
+  }, [canChoose]);
   // what the late start counts as (the server's classification)
   const counts = row.status === "absent" ? "This counts as absent for today."
     : row.status === "half_absent" ? "This counts as a half-day absence."
-    : row.excused && row.reason === "permission" ? "A morning permission covers it."
+    : (row.excused && row.reason === "permission") || covered ? "A morning permission covers it."
+    : usePerm ? "A morning permission will cover it."
     : "This counts as a late start.";
   const when = !row.checkInAt ? (after ? "You weren't in during office hours today." : "You started late today.")
     : after ? `You started at ${clockTime(row.checkInAt)}, after the office closed at ${clockOfHHMM(after)}.`
@@ -37,8 +54,12 @@ export function LateReasonDialog({ row, onSend }: { row: AttRow; onSend: (note: 
     if (!ready) { toast.error(after ? "Write a few words about why you weren't in." : "Write a few words about why you started late."); return; }
     setSending(true);
     try {
+      if (usePerm && !covered) {
+        await coverLateWithPermission();
+        setCovered(true);
+      }
       await onSend(note.trim());
-      toast.success("Sent to your lead.");
+      toast.success(usePerm ? "Morning permission used · sent to your lead." : "Sent to your lead.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't send that. Check your connection and try again.");
     } finally {
@@ -49,6 +70,12 @@ export function LateReasonDialog({ row, onSend }: { row: AttRow; onSend: (note: 
     <Modal title={after ? "Why weren't you in during office hours?" : "Why are you starting late?"} onClose={() => {}} locked>
       <div className="lr">
         <p className="lr-when">{when} <b>{counts}</b></p>
+        {canChoose && !covered && left != null && left > 0 && (
+          <label className="lr-perm">
+            <input type="checkbox" checked={usePerm} onChange={(e) => setUsePerm(e.target.checked)} disabled={sending} />
+            <span>Use a morning permission for this <em>no late mark · {left} left this month</em></span>
+          </label>
+        )}
         <div className="lr-quick" role="group" aria-label="Common reasons">
           {quick.map((q) => (
             <button key={q} type="button" className={"lr-chip" + (note === q ? " on" : "")} aria-pressed={note === q} onClick={() => setNote(q)}>{q}</button>
@@ -60,6 +87,26 @@ export function LateReasonDialog({ row, onSend }: { row: AttRow; onSend: (note: 
         <div className="lr-foot">
           <span>Your lead sees this with today's attendance.</span>
           <button type="button" className="btn btn-primary" onClick={send} disabled={sending || !ready}>{sending ? "Sending…" : "Send to my lead"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// End day in the evening permission time (4:00–5:45 PM with a 6 PM close):
+// going out on a permission? The words are the server's. Yes uses one of the
+// month's; No just ends the day (no permission; the lead sees when you
+// wrapped up); Not now keeps the day open.
+export function EveningPermissionDialog({ message, left, onAnswer }: { message: string; left: number; onAnswer: (a: "yes" | "no" | "cancel") => void }) {
+  return (
+    <Modal title="Going out on permission?" onClose={() => onAnswer("cancel")}>
+      <div className="lr">
+        <p className="lr-when">{message} <b>{left} permission{left === 1 ? "" : "s"} left this month.</b></p>
+        <div className="lr-foot">
+          <span />
+          <button type="button" className="btn" onClick={() => onAnswer("cancel")}>Not now</button>
+          <button type="button" className="btn" onClick={() => onAnswer("no")}>No, just leaving</button>
+          <button type="button" className="btn btn-primary" autoFocus onClick={() => onAnswer("yes")}>Yes, use a permission</button>
         </div>
       </div>
     </Modal>

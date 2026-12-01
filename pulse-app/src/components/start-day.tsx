@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useEodState } from "@/lib/eod-context";
-import { StartCancelled } from "@/lib/use-eod";
+import { EndCancelled, StartCancelled } from "@/lib/use-eod";
 import { useAuth } from "@/lib/auth-context";
 import { clockTime } from "@/lib/time-format";
 import { Icon } from "@/components/icon";
-import { minutesOf, type AttToday } from "@/lib/use-attendance";
+import { coverLateWithPermission, minutesOf, type AttToday } from "@/lib/use-attendance";
 import { LeavePanel } from "@/pages/leave";
 import type { Task } from "@/lib/types";
 
@@ -55,6 +55,9 @@ export function StartDaySection({
   const [ending, setEnding] = useState(false);
   const [wrap, setWrap] = useState("");
   const [sending, setSending] = useState(false);
+  // "Use a permission" for today's late start: asked once more before it's used
+  const [coverAsk, setCoverAsk] = useState(false);
+  const [covering, setCovering] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   // which tab the panel opens on: Ask for leave, or Permission
   const [leaveTab, setLeaveTab] = useState<"apply" | "permission">("apply");
@@ -99,6 +102,12 @@ export function StartDaySection({
   const absentAt = s?.autoAbsentAt ?? "13:30";
   const autoMarks = s?.autoAbsentEnabled ?? true;
   const permLine = perms ? `${perms.left} of ${perms.perMonth} permission${perms.perMonth === 1 ? "" : "s"} left this month` : null;
+  // The morning permission time (10:31–11:15 AM by default): a start then uses a
+  // permission by itself while one is left; so does one asked ahead for today.
+  // Any other late start stays late unless you choose to use one.
+  const permFrom = s?.permissionFrom ?? "10:30";
+  const permUntil = s?.permissionUntil ?? "11:15";
+  const askedToday = !!perms?.mine.some((p) => p.date === att?.date && p.part === "morning" && (p.status === "requested" || p.status === "approved"));
   const askLink = perms && !preview ? (
     <button type="button" className="sd-link" onClick={() => openPanel("permission")}>Ask for a permission</button>
   ) : null;
@@ -140,7 +149,11 @@ export function StartDaySection({
       : late <= graceMin ? { t: `Office opened at ${clockTime(atToday(open))} · you're on time`, tone: "good" }
       : autoMarks && nowMin >= minutesOf(absentAt) ? { t: `Starting now counts as absent (after ${clockTime(atToday(absentAt))})`, tone: "bad" }
       : autoMarks && nowMin >= minutesOf(halfAt) ? { t: `Starting now counts as a half-day absence (after ${clockTime(atToday(halfAt))})`, tone: "bad" }
-      : perms && perms.left > 0 ? { t: `Starting now is ${lateText} late · a morning permission covers it (${perms.left} left this month)`, tone: "rev" }
+      : askedToday ? { t: `Starting now is ${lateText} late · the morning permission you asked for covers it`, tone: "rev" }
+      : perms && perms.left > 0 && nowMin > minutesOf(permFrom) && nowMin <= minutesOf(permUntil)
+        ? { t: `Starting now is ${lateText} late · it's the permission time, so a morning permission covers it (${perms.left} left this month)`, tone: "rev" }
+      : perms && perms.left > 0
+        ? { t: `Office opened at ${clockTime(atToday(open))} · starting now is ${lateText} late (you can use a morning permission for it once you've started: ${perms.left} left)`, tone: "warn" }
       : { t: `Office opened at ${clockTime(atToday(open))} · starting now is ${lateText} late`, tone: "warn" };
     const marked = me && me.markedBy && (me.status === "leave" || me.status === "half_day")
       ? (me.status === "leave" ? "Your lead marked you on leave today." : "Your lead marked you on half-day leave.") : null;
@@ -148,11 +161,13 @@ export function StartDaySection({
     async function startDay() {
       if (preview) { toast("Preview — Start day is for the person themselves."); return; }
       try {
-        await start(plan.trim() || undefined);
+        // what the server made of it: on time, late, or late with a permission
+        const row = await start(plan.trim() || undefined);
         const lateNow = open ? nowMin - minutesOf(open) : 0;
         const afterClose = !!open && !!close && nowMin >= minutesOf(close);
-        const covered = open && lateNow > graceMin && perms && perms.left > 0 && !(autoMarks && nowMin >= minutesOf(halfAt));
-        toast.success(`Day started at ${clockTime(new Date())}${afterClose ? " · after office hours" : covered ? " · morning permission used" : open && lateNow > graceMin ? " · marked late" : ""}`);
+        const covered = !!row && row.status === "late" && row.excused && row.reason === "permission";
+        const markedLate = row ? row.status === "late" && !row.excused : !!open && lateNow > graceMin;
+        toast.success(`Day started at ${clockTime(new Date())}${afterClose ? " · after office hours" : covered ? " · morning permission used" : markedLate ? " · marked late" : ""}`);
         setPlan("");
       } catch (e) {
         // "Not now" to working outside office hours: nothing started, nothing to say
@@ -276,11 +291,15 @@ export function StartDaySection({
     if (preview) { toast("Preview — End day is for the person themselves."); return; }
     if ((s?.requireEodNote ?? false) && !wrap.trim()) { toast.error("Add a short wrap-up note first."); return; }
     try {
-      await checkOut(wrap.trim());
+      const r = await checkOut(wrap.trim());
       setEnding(false);
       setWrap("");
-      toast.success("Day closed — see you tomorrow");
+      toast.success(r.eveningPermission
+        ? `Day closed · evening permission used${r.permissionsLeft != null ? ` (${r.permissionsLeft} left this month)` : ""}`
+        : "Day closed — see you tomorrow");
     } catch (e) {
+      // "Not now" to going out on a permission: the day stays open, nothing to say
+      if (e instanceof EndCancelled) return;
       toast.error(e instanceof ApiError ? e.message : "Couldn't close your day.");
     }
   }
@@ -290,6 +309,21 @@ export function StartDaySection({
       toast.success("Start day undone.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't undo Start day.");
+    }
+  }
+  // Late today: you may turn it into a morning permission (no late mark, no
+  // points) while one is left this month. Your choice, asked once more first.
+  const canCover = !!late && !me?.afterHours && !preview && !user?.viewingAs && !!perms && perms.left > 0;
+  async function cover() {
+    setCovering(true);
+    try {
+      const d = await coverLateWithPermission();
+      setCoverAsk(false);
+      toast.success(`Morning permission used · ${d.permissions.left} left this month`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't use a permission. Check your connection and try again.");
+    } finally {
+      setCovering(false);
     }
   }
   return (
@@ -305,6 +339,15 @@ export function StartDaySection({
         </div>
         <span className="sd-grow" />
         {lateDue && me && <button type="button" className="sd-link warn" onClick={() => askLateReason(me)}>{me.afterHours ? "Say why you weren't in" : "Say why you're late"}</button>}
+        {canCover && (coverAsk ? (
+          <>
+            <span className="sd-ask">Use 1 of your {perms!.left} permission{perms!.left === 1 ? "" : "s"}?</span>
+            <button type="button" className="sd-link" onClick={cover} disabled={covering}>{covering ? "Using…" : "Yes, use it"}</button>
+            <button type="button" className="sd-link" onClick={() => setCoverAsk(false)} disabled={covering}>No</button>
+          </>
+        ) : (
+          <button type="button" className="sd-link" onClick={() => setCoverAsk(true)} title="Turn today's late start into a morning permission: no late mark, no late points">Use a permission</button>
+        ))}
         <button type="button" className="sd-link" onClick={openSod} title="Pick today's tasks and copy the Start of Day report for WhatsApp">Start of Day</button>
         <button type="button" className="sd-link" onClick={onOpenReports}>My reports</button>
         {askLink}

@@ -106,6 +106,8 @@ export function SetGoals() {
   const [selId, setSelId] = useState<string | null>(null);
   // what the brands need of each type this month (Goals › Brand goals)
   const [need, setNeed] = useState<Record<string, number>>({});
+  // and which brands and ad teams ask for it, by name
+  const [needNames, setNeedNames] = useState<Record<string, string[]>>({});
   // who had goals last month, to start this one from
   const [copyFrom, setCopyFrom] = useState<string[]>([]);
   // each person's pod this month and its kinds of work (Pods)
@@ -136,13 +138,14 @@ export function SetGoals() {
     setLoadError(false);
     const want = new Set(ids.split(","));
     api<{
-      people: Record<string, GoalsResp>; brandNeed?: Record<string, number>; copyFrom?: string[]; podOf?: Record<string, PodOf>;
+      people: Record<string, GoalsResp>; brandNeed?: Record<string, number>; brandNames?: Record<string, string[]>; copyFrom?: string[]; podOf?: Record<string, PodOf>;
       chanOf?: Record<string, Chan>; podNeed?: Record<string, Need>; scheduleTypes?: string[];
     }>(`/goals/set-all?month=${month}-01`)
       .then((d) => {
         if (!live) return;
         setData(Object.fromEntries(Object.entries(d.people).filter(([id]) => want.has(id))));
         setNeed(d.brandNeed ?? {});
+        setNeedNames(d.brandNames ?? {});
         setCopyFrom(d.copyFrom ?? []);
         setPodOf(d.podOf ?? {});
         setChanOf(d.chanOf ?? {});
@@ -445,7 +448,11 @@ export function SetGoals() {
                         }
                         if (needAll <= 0) return null;
                         const g = giveWords(needAll, needIds.reduce((n, i) => n + givenOf(i), 0));
-                        return <small className={"gs-need " + g.cls} title="From Goals › Brand goals: what the brands need of it this month, and how much the team's goals give out">Brands need {needAll} · {g.text}</small>;
+                        // every brand that asks for it, by name ("Brands need" when one part has no brand)
+                        const asking = needIds.filter((i) => (need[i] ?? 0) > 0);
+                        const names = asking.every((i) => needNames[i]?.length) ? [...new Set(asking.flatMap((i) => needNames[i]))] : [];
+                        const who = names.length ? `${andList(names)} ${names.length === 1 ? "needs" : "need"}` : "Brands need";
+                        return <small className={"gs-need " + g.cls} title={`From Goals › Brand goals: what ${names.length ? andList(names) : "the brands"} ${names.length === 1 ? "needs" : "need"} of it this month, and how much the whole team's goals give out`}>{who} {needAll} · {g.text}</small>;
                       })()}
                       {out && <small className="gs-outnote">{outIds.has(x.r.contentFormatId) ? outWhy(x.r) : `${subs.filter((s) => outIds.has(s.r.contentFormatId)).length} sub-type goal${subs.filter((s) => outIds.has(s.r.contentFormatId)).length === 1 ? "" : "s"} to fix`}</small>}
                       {isMain && hasOld && <small className="gs-need warn" title="It has sub-types now, so it's only a heading. Clear this goal and give the jobs to its sub-types.">Goal from before its sub-types · clear it and use them</small>}
@@ -491,7 +498,7 @@ export function SetGoals() {
             <p className="gs-hint">
               Leave Jobs blank when there's no goal for that type. Hrs / job is each type's time from Settings › Tasks &amp; time. R1 · R2 splits
               the target across the two reviews. The green and orange line comes from Brand goals: for someone in a pod, what their own
-              channels need of it and what the people on those channels are given ("Brands need", for someone in no pod, is every brand's).
+              channels need of it and what the people on those channels are given; for someone in no pod, every brand that needs it and what the whole team is given.
               A type with sub-types is only a heading: open it and give the jobs to its sub-types.
             </p>
           </section>

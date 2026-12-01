@@ -126,6 +126,37 @@ export async function brandNeedByType(orgId, month) {
   return { ...Object.fromEntries(own.map((r) => [r.id, r.n])), ...Object.fromEntries(Object.entries(derived).map(([id, d]) => [id, d.need])) };
 }
 
+// Which brands and ad teams ask for each type this month, by name, for Set goals' line
+// on someone in no pod ("Doctor Farmer and My Health School need 60"): { [typeId]: [names] },
+// brands as Brand goals lists them, then the ad teams. A schedule type's are the brands whose
+// types count as it; left out when part of its need has no brand (what its editors are given
+// in Set goals), so that line still says "Brands need".
+export async function brandNamesByType(orgId, month) {
+  if (!(await brandGoalsReady())) return {};
+  const [{ rows }, { rows: brands }, { rows: teams }, derived] = await Promise.all([
+    pool.query("select content_format_id as id, channel_id, ad_team_id from brand_goal where org_id = $1 and period_month = $2 and jobs > 0", [orgId, month]),
+    pool.query("select id, name from workspace where org_id = $1 order by created_at", [orgId]),
+    pool.query("select id, name from ad_team where org_id = $1 order by sort_order, name", [orgId]),
+    scheduleNeeds(orgId, month),
+  ]);
+  const order = [
+    ...brands.map((b) => [b.id, b.name]),
+    ...teams.map((t) => [t.id, /\bads$/i.test(String(t.name).trim()) ? t.name : `${t.name} (Ads)`]),
+  ];
+  const placesOf = {};
+  for (const r of rows) (placesOf[r.id] ??= new Set()).add(r.channel_id ?? r.ad_team_id);
+  for (const [id, d] of Object.entries(derived)) {
+    if (d.from.some((f) => f.given)) delete placesOf[id];
+    else placesOf[id] = new Set(Object.entries(d.byPlace).filter(([, n]) => n > 0).map(([p]) => p));
+  }
+  const out = {};
+  for (const [id, set] of Object.entries(placesOf)) {
+    const names = order.filter(([p]) => set.has(p)).map(([, name]) => name);
+    if (names.length) out[id] = names;
+  }
+  return out;
+}
+
 brandGoalsRouter.get("/brand-goals", requirePermission("edit_goals"), async (req, res, next) => {
   const month = monthStart(req.query.month);
   if (!month) return res.status(400).json({ error: "That month couldn't be read." });

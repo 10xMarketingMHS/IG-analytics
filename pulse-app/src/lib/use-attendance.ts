@@ -34,6 +34,13 @@ export type AttSettings = {
   halfDayAt?: string;
   // permissions a month (morning: come in late; evening: leave early)
   permissionsPerMonth?: number;
+  // the morning permission time: in after permissionFrom, up to permissionUntil
+  // (10:31–11:15 AM), a permission is used by itself while one is left
+  permissionFrom?: string; permissionUntil?: string;
+  // the evening permission time, in minutes before closing: End day from
+  // eveningFromMins up to eveningUntilMins before closing (4:00–5:45 PM with a
+  // 6 PM close) asks whether they're going out on a permission
+  eveningFromMins?: number; eveningUntilMins?: number;
   requireEodNote: boolean; allowCorrections: boolean; deductCapacity: boolean;
   // late points by how late, off the overall score (Super Admin only)
   lateBands?: LateBand[];
@@ -142,6 +149,14 @@ export const minutesOf = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
 };
+
+// Your own late start today, covered by one of your morning permissions (your
+// choice: a start before the permission time stays late otherwise).
+export async function coverLateWithPermission() {
+  const d = await api<{ attendance: AttRow; permissions: { perMonth: number; left: number; mine: Permission[] } }>("/attendance/use-permission", { method: "POST" });
+  window.dispatchEvent(new Event("pulse:attendance-changed"));
+  return d;
+}
 
 // Ask ahead for a morning (come in late) or evening (leave early) permission.
 export async function askPermission(date: string, part: "morning" | "evening", note?: string) {

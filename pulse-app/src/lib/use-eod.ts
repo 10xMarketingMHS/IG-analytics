@@ -17,6 +17,13 @@ export type EodSession = { id: string; date: string; startedAt: string; endedAt:
 export class StartCancelled extends Error {
   constructor() { super("Not started."); }
 }
+// End day in the evening permission time, answered "Not now": the day stays open (callers stay quiet).
+export class EndCancelled extends Error {
+  constructor() { super("Not ended."); }
+}
+// End day in the evening permission time (4:00–5:45 PM with a 6 PM close):
+// going out on a permission? "yes" uses one, "no" just ends the day, "cancel" keeps it open.
+export type EveningAnswer = "yes" | "no" | "cancel";
 export type EodSummary = {
   date: string;
   status: "not_started" | "active" | "completed";
@@ -109,6 +116,8 @@ export function useEod() {
   const [lateAsk, setLateAsk] = useState<AttRow | null>(null);
   // Start day outside office hours, waiting on "do you want to continue?" (the server's words)
   const [outsideAsk, setOutsideAsk] = useState<{ message: string; answer: (go: boolean) => void } | null>(null);
+  // End day in the evening permission time, waiting on "going out on a permission?" (the server's words)
+  const [eveningAsk, setEveningAsk] = useState<{ message: string; left: number; answer: (a: EveningAnswer) => void } | null>(null);
   // The just-ended day's summary. Held here (not inside a page) so it can render
   // ABOVE the gate — ending re-locks the app, so a page-level card would unmount
   // before it's seen.
@@ -147,8 +156,11 @@ export function useEod() {
   // Start Work. Outside office hours the server asks first (428): the
   // "continue?" dialog, then again with the yes — "Not now" throws
   // StartCancelled. Tells Home and the widgets that the day changed.
-  const start = useCallback(async (plan?: string) => {
+  // Resolves with today's attendance as the server classified it (null before
+  // the attendance database change).
+  const start = useCallback(async (plan?: string): Promise<AttRow | null> => {
     setBusy(true);
+    let row: AttRow | null = null;
     try {
       const checkIn = (outsideHours = false) => api<{ session: EodSession; attendance?: AttRow; lateNoteNeeded?: boolean }>(
         "/attendance/check-in", { method: "POST", body: JSON.stringify({ ...(plan ? { plan } : {}), ...(outsideHours ? { outsideHours } : {}) }) },
@@ -167,6 +179,7 @@ export function useEod() {
           d = await checkIn(true);
         }
         setSession(d.session);
+        row = d.attendance ?? null;
         // started after the grace period: ask why, from whichever Start day button it was
         if (d.lateNoteNeeded && d.attendance) setLateAsk(d.attendance);
       } catch (e) {
@@ -177,6 +190,7 @@ export function useEod() {
       window.dispatchEvent(new Event("pulse:attendance-changed"));
       // task clocks pause or run on with the day: every task list reloads
       notifyTasksChanged();
+      return row;
     } finally {
       setBusy(false);
     }
@@ -191,13 +205,31 @@ export function useEod() {
   }, []);
 
   // End day: the wrap-up note, then the work session closes and the summary
-  // (with the report to copy) shows. Falls back to End Work like start().
-  const checkOut = useCallback(async (note: string): Promise<EodSummary | null> => {
+  // (with the report to copy) shows. Falls back to End Work like start(). In
+  // the evening permission time the server asks first (428): "going out on a
+  // permission?" — then again with the answer; "Not now" throws EndCancelled.
+  // Resolves with the summary, and whether an evening permission was used.
+  const checkOut = useCallback(async (note: string): Promise<{ summary: EodSummary; eveningPermission: boolean; permissionsLeft: number | null }> => {
     setBusy(true);
     try {
-      let d: { summary: EodSummary };
+      type Out = { summary: EodSummary; eveningPermission?: boolean; permissionsLeft?: number | null };
+      const send = (eveningPermission?: boolean) => api<Out>("/attendance/check-out", {
+        method: "POST", body: JSON.stringify({ note, ...(eveningPermission === undefined ? {} : { eveningPermission }) }),
+      });
+      let d: Out;
       try {
-        d = await api<{ summary: EodSummary }>("/attendance/check-out", { method: "POST", body: JSON.stringify({ note }) });
+        try {
+          d = await send();
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 428 && e.body?.eveningAsk)) throw e;
+          setBusy(false);
+          const left = Number((e.body.eveningAsk as { left?: number }).left ?? 0);
+          const a = await new Promise<EveningAnswer>((answer) => setEveningAsk({ message: e.message, left, answer }));
+          setEveningAsk(null);
+          if (a === "cancel") throw new EndCancelled();
+          setBusy(true);
+          d = await send(a === "yes");
+        }
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 409)) throw e;
         d = await api<{ summary: EodSummary }>("/eod/end", { method: "PATCH" });
@@ -207,7 +239,7 @@ export function useEod() {
       window.dispatchEvent(new Event("pulse:attendance-changed"));
       // task clocks pause or run on with the day: every task list reloads
       notifyTasksChanged();
-      return d.summary;
+      return { summary: d.summary, eveningPermission: !!d.eveningPermission, permissionsLeft: d.permissionsLeft ?? null };
     } finally {
       setBusy(false);
     }
@@ -290,7 +322,7 @@ export function useEod() {
 
   return {
     session, unlinked, loading, busy, summary, start, end, checkOut, undoStart, clearSummary, refresh,
-    lateAsk, askLateReason, sendLateReason, outsideAsk,
+    lateAsk, askLateReason, sendLateReason, outsideAsk, eveningAsk,
     eodOpen, openEod, closeEod, signOutAfter, clearSignOutAfter, saveNotes,
     sod, planOpen, setPlanOpen, openSod, refreshSod, saveSod,
   };

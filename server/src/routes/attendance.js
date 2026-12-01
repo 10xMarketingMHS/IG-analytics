@@ -6,7 +6,7 @@ import { logActivity } from "../activity.js";
 import { capacityFor, LUNCH_MIN, TEA_MIN, normalizeCalendar } from "../work-calendar.js";
 import { startSession, endSession, pauseDayTimers } from "./eod.js";
 import {
-  afterHoursOf, applyEveningPermission, applyMorningPermission, attendancePeople, giveBackPermission, attendanceReady, callerScope, canSee, classify, closingFor, judgeHalfDay,
+  afterHoursOf, applyEveningPermission, applyMorningPermission, attendancePeople, chooseMorningPermission, eveningAskFor, giveBackPermission, attendanceReady, callerScope, canSee, classify, closingFor, judgeHalfDay,
   istAt, istNow, lateNoteNeeded, lateNoteReady, leavePenalties, minutesOf, openingFor, outsideHoursNow, penaltiesFor, penaltyOf, permissionsReady, permissionsThisMonth, readSettings,
   syncAttendance, weekdayOf,
 } from "../attendance.js";
@@ -251,6 +251,31 @@ attendanceRouter.post("/attendance/late-reason", async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// POST /attendance/use-permission — the person's choice: today's late start
+// covered by one of their morning permissions (no late mark, no points). A
+// start during the permission time (10:31–11:15 AM) uses one by itself.
+attendanceRouter.post("/attendance/use-permission", async (req, res, next) => {
+  try {
+    if (!(await ready(res))) return;
+    if (!(await permissionsReady())) return res.status(409).json({ error: "Permissions need a database update first." });
+    const caller = await callerScope(req);
+    if (!caller.editorId) return res.status(400).json({ error: "Your account isn't linked to a team member." });
+    const { cal, att } = await readSettings(req.orgId);
+    const today = istNow();
+    const row = await rowFor(caller.editorId, today.ymd);
+    if (!row?.checkInAt) return res.status(400).json({ error: "You haven't started your day." });
+    if (afterHoursOf(cal, today.ymd, row.checkInAt)) return res.status(409).json({ error: "A morning permission doesn't cover a start after office hours." });
+    const used = await chooseMorningPermission(req.orgId, caller.editorId, today.ymd, att, req.user.sub);
+    if (used === null) return res.status(409).json({ error: "Today's start isn't marked late, so there's nothing to cover." });
+    if (used === false) return res.status(409).json({ error: `You've used all ${att.permissionsPerMonth} permissions this month.` });
+    const mine = await permissionsThisMonth(caller.editorId, today.ymd);
+    res.json({
+      attendance: withAfterHours(await rowFor(caller.editorId, today.ymd), cal),
+      permissions: { perMonth: att.permissionsPerMonth, mine, left: Math.max(0, att.permissionsPerMonth - mine.length) },
+    });
+  } catch (err) { next(err); }
+});
+
 // POST /attendance/undo-check-in — within 5 minutes of Start day.
 attendanceRouter.post("/attendance/undo-check-in", async (req, res, next) => {
   try {
@@ -304,23 +329,36 @@ attendanceRouter.post("/attendance/undo-check-in", async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// POST /attendance/check-out { note } — End day: the wrap-up note (required
-// when Settings › Attendance asks for it), close the work session, and return
-// the day's summary (the report to copy).
+// POST /attendance/check-out { note, eveningPermission? } — End day: the
+// wrap-up note (required when Settings › Attendance asks for it), close the
+// work session, and return the day's summary (the report to copy). In the
+// evening permission time (4:00–5:45 PM with a 6 PM close) it asks first:
+// 428 with { eveningAsk: { left, closing } }, then again with
+// { eveningPermission: true } (going out on one) or false (just leaving).
+// (Not 409: the app takes that as "no attendance yet".)
 attendanceRouter.post("/attendance/check-out", async (req, res, next) => {
-  const parsed = z.object({ note: z.string().trim().max(2000).optional() }).safeParse(req.body ?? {});
+  const parsed = z.object({ note: z.string().trim().max(2000).optional(), eveningPermission: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "That note couldn't be read." });
   try {
     if (!(await ready(res))) return;
     const caller = await callerScope(req);
     if (!caller.editorId) return res.status(400).json({ error: "Your account isn't linked to a team member." });
-    const { att } = await readSettings(req.orgId);
+    const { att, cal: askCal } = await readSettings(req.orgId);
     const note = parsed.data.note || "";
     if (att.requireEodNote && !note) return res.status(400).json({ error: "Add a short wrap-up note first." });
     const today = istNow();
     // Nothing is saved for a day that wasn't started.
     const { rowCount: open } = await pool.query("select 1 from eod_session where editor_id = $1 and ended_at is null limit 1", [caller.editorId]);
     if (!open) return res.status(400).json({ error: "You haven't started your day, so there's nothing to close." });
+    if (parsed.data.eveningPermission === undefined) {
+      const ask = await eveningAskFor(caller.editorId, today, askCal, att);
+      if (ask) {
+        return res.status(428).json({
+          error: `You're ending your day at ${clockOf(new Date())}, before the office closes at ${clockOf(istAt(today.ymd, ask.closing))}. Are you going out on a permission?`,
+          eveningAsk: ask,
+        });
+      }
+    }
     if (note) {
       // A day with no record yet (started with Start Work) is recorded from its
       // first start, late or on time as it was; End day only adds the note.
@@ -341,8 +379,9 @@ attendanceRouter.post("/attendance/check-out", async (req, res, next) => {
     const ended = await endSession(req.orgId, caller.editorId);
     if (!ended) return res.status(400).json({ error: "You haven't started your day, so there's nothing to close." });
     const { cal: dayCal } = await readSettings(req.orgId);
-    const evening = await applyEveningPermission(req.orgId, caller.editorId, today.ymd, dayCal, att, req.user.sub);
-    res.json({ ...ended, attendance: await rowFor(caller.editorId, today.ymd), eveningPermission: evening });
+    const evening = await applyEveningPermission(req.orgId, caller.editorId, today.ymd, dayCal, att, req.user.sub, { chosen: parsed.data.eveningPermission === true });
+    const left = evening ? Math.max(0, att.permissionsPerMonth - (await permissionsThisMonth(caller.editorId, today.ymd)).length) : null;
+    res.json({ ...ended, attendance: await rowFor(caller.editorId, today.ymd), eveningPermission: evening, permissionsLeft: left });
   } catch (err) { next(err); }
 });
 

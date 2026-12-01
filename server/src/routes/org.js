@@ -36,6 +36,12 @@ const AttendanceSchema = z.object({
   noSodAlertAt: HHMM,
   autoAbsentAt: HHMM,
   halfDayAt: HHMM.optional(),
+  // the morning permission time (attendance.js): in after the first, up to the second
+  permissionFrom: HHMM.optional(),
+  permissionUntil: HHMM.optional(),
+  // the evening permission time, in minutes before closing (attendance.js)
+  eveningFromMins: z.number().int().min(1).max(600).optional(),
+  eveningUntilMins: z.number().int().min(0).max(600).optional(),
   autoAbsentEnabled: z.boolean(),
   permissionsPerMonth: z.number().int().min(0).max(10).optional(),
   requireEodNote: z.boolean(),
